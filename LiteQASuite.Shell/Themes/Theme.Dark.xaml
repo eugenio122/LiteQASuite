@@ -10,4 +10,7 @@
     <SolidColorBrush x:Key="Brush.Accent" Color="#2563EB"/>
     <SolidColorBrush x:Key="Brush.AccentForeground" Color="#FFFFFF"/>
 
+    <SolidColorBrush x:Key="Brush.Warning" Color="#D9A343"/>
+    <SolidColorBrush x:Key="Brush.Danger" Color="#E05656"/>
+
 </ResourceDictionary>
