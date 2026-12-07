@@ -11,5 +11,9 @@
 /// <c>ScenarioStore.ReadSummary</c> faz.
 /// </summary>
 /// <param name="ScenarioId">O ID do cenário.</param>
+/// <param name="FilePrefix">
+/// O prefixo. Entra no rótulo junto do ID — na árvore se lê <c>PED-1042</c>, e não
+/// <c>1042</c>, porque é assim que o cenário é chamado no dia a dia.
+/// </param>
 /// <param name="TestCaseName">O caso de teste, que serve de nome legível.</param>
-public sealed record ScenarioSummary(string ScenarioId, string TestCaseName);
+public sealed record ScenarioSummary(string ScenarioId, string FilePrefix, string TestCaseName);

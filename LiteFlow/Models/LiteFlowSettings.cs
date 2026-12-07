@@ -41,16 +41,23 @@ public sealed class LiteFlowSettings
     /// </summary>
     public string LastCycle { get; set; } = "";
 
-    /// <summary>Cor da caneta, em <c>#AARRGGBB</c>. Usada a partir da fatia 2.</summary>
-    public string PenColor { get; set; } = "#FFFF0000";
+    /// <summary>
+    /// O autosave está ligado. Desligar deixa o cenário a cargo do Salvar manual
+    /// e do Ctrl+S — útil num cenário grande, onde cada gravação reescreve o
+    /// <c>.lflow</c> inteiro com as imagens dentro.
+    /// </summary>
+    public bool AutoSaveEnabled { get; set; } = true;
 
-    /// <summary>Espessura do traço. Usada a partir da fatia 2.</summary>
+    /// <summary>Cor da caneta, em <c>#AARRGGBB</c>. Escolhida na barra de ferramentas.</summary>
+    public string PenColor { get; set; } = "#FF3FB950";
+
+    /// <summary>Espessura do traço, de 1 a 20.</summary>
     public double PenThickness { get; set; } = 4;
 
-    /// <summary>Fonte da ferramenta de texto. Usada a partir da fatia 2.</summary>
+    /// <summary>Fonte da ferramenta de texto.</summary>
     public string FontFamily { get; set; } = "Segoe UI";
 
-    /// <summary>Corpo da fonte da ferramenta de texto. Usada a partir da fatia 2.</summary>
+    /// <summary>Corpo da fonte da ferramenta de texto.</summary>
     public double FontSize { get; set; } = 14;
 
     /// <summary>
@@ -64,7 +71,7 @@ public sealed class LiteFlowSettings
         if (PenThickness is < 1 or > 40) PenThickness = 4;
         if (FontSize is < 6 or > 200) FontSize = 14;
         if (string.IsNullOrWhiteSpace(FontFamily)) FontFamily = "Segoe UI";
-        if (string.IsNullOrWhiteSpace(PenColor)) PenColor = "#FFFF0000";
+        if (string.IsNullOrWhiteSpace(PenColor) || !PenColor.StartsWith('#')) PenColor = "#FF3FB950";
         if (!System.Enum.IsDefined(typeof(ReportLayout), DefaultLayout)) DefaultLayout = ReportLayout.Padrao;
 
         DefaultTemplatePath ??= "";

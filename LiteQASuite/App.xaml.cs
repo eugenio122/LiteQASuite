@@ -5,7 +5,10 @@ using LiteQASuite.Core.Modules;
 using LiteQASuite.Core.Session;
 using LiteQASuite.Core.Workspace;
 using LiteQASuite.Platform;
+using LiteQASuite.Shell;
+using LiteQASuite.Shell.Models;
 using LiteQASuite.Shell.Notifications;
+using LiteQASuite.Shell.Storage;
 using LiteQASuite.Shell.ViewModels;
 using LiteQASuite.Shell.Views;
 using LiteShot;
@@ -94,8 +97,22 @@ public partial class App : Application
             // depois: new LiteJsonModule(context), new LiteAutomationModule(context)
         };
 
+        // --- Tema (a casca é dona do visual) ---
+        //
+        // Carrega a preferência e a aplica ANTES de abrir a janela: o App.xaml sobe
+        // no Escuro por padrão, então sem isto quem escolheu o Claro veria um flash
+        // escuro no arranque. Save/Load nunca lançam — pasta não gravável só
+        // significa que a escolha não persiste, com o app seguindo no padrão.
+        var shellSettingsStore = new SettingsStore();
+        var shellSettings = shellSettingsStore.Load();
+        var theme = new ThemeManager(Resources);
+        theme.Apply(dark: shellSettings.IsDarkTheme);
+
         // --- Casca ---
-        var shell = new ShellWindow { DataContext = new ShellViewModel(_modules, language, workspace) };
+        var shell = new ShellWindow
+        {
+            DataContext = new ShellViewModel(_modules, language, workspace, theme, shellSettingsStore, shellSettings)
+        };
         shell.Show();
     }
 

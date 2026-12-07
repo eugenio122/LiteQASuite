@@ -188,6 +188,7 @@ public static class ScenarioStore
     public static ScenarioSummary ReadSummary(string filePath)
     {
         var scenarioId = "";
+        var filePrefix = "";
         var testCaseName = "";
 
         try
@@ -230,6 +231,10 @@ public static class ScenarioStore
                     // Formato 1.x: o ID vinha sob o nome antigo.
                     scenarioId = reader.GetString() ?? "";
                 }
+                else if (name == ScenarioSchema.FilePrefix)
+                {
+                    filePrefix = reader.GetString() ?? "";
+                }
                 else if (name == ScenarioSchema.TestCaseName)
                 {
                     testCaseName = reader.GetString() ?? "";
@@ -242,7 +247,7 @@ public static class ScenarioStore
             // muito melhor do que a árvore inteira não abrir por causa de um.
         }
 
-        return new ScenarioSummary(scenarioId, testCaseName);
+        return new ScenarioSummary(scenarioId, filePrefix, testCaseName);
     }
 
     private static byte[] ReadCachedImage(string cachePath)

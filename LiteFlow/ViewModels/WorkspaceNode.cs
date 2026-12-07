@@ -1,6 +1,7 @@
 ﻿using System.Collections.ObjectModel;
 using System.Windows.Media;
 using LiteFlow.Icons;
+using LiteQASuite.Core.Mvvm;
 
 namespace LiteFlow.ViewModels;
 
@@ -12,12 +13,17 @@ namespace LiteFlow.ViewModels;
 /// (<see cref="Kind"/>) e não um comportamento: o que muda é o ícone, o que o duplo
 /// clique faz e quais itens do menu de contexto valem.
 ///
-/// <b>Só cenários com <c>.lflow</c> entram na árvore</b>, e sob eles aparecem só os
-/// relatórios exportados — o <c>.json</c> do LiteJson fica de fora porque é
-/// artefato de outro módulo, não coisa que o LiteFlow abra.
+/// <b>Herda <see cref="ViewModelBase"/> por causa de duas propriedades.</b>
+/// <see cref="IsExpanded"/> e <see cref="IsSelected"/> precisam ser escritas <i>pelo
+/// código</i> e obedecidas pela árvore — é assim que, ao abrir a aba Workspace, o
+/// cenário atual aparece aberto e selecionado em vez de a árvore estar fechada e o
+/// usuário ter que procurar onde estava.
 /// </summary>
-public sealed class WorkspaceNode
+public sealed class WorkspaceNode : ViewModelBase
 {
+    private bool _isExpanded;
+    private bool _isSelected;
+
     public WorkspaceNode(
         WorkspaceNodeKind kind,
         string displayName,
@@ -38,9 +44,9 @@ public sealed class WorkspaceNode
     public WorkspaceNodeKind Kind { get; }
 
     /// <summary>
-    /// O rótulo na árvore. Nos cenários é "ID — caso de teste", que é o que se lê
-    /// para reconhecer o cenário semanas depois; nos demais, o nome da pasta ou do
-    /// arquivo.
+    /// O rótulo na árvore. Nos cenários é "PREFIXO+ID — caso de teste", que é o que
+    /// se lê para reconhecer o cenário semanas depois; nos demais, o nome da pasta
+    /// ou do arquivo.
     /// </summary>
     public string DisplayName { get; }
 
@@ -67,6 +73,20 @@ public sealed class WorkspaceNode
 
     /// <summary><c>true</c> nos relatórios — os que abrem no programa padrão do Windows.</summary>
     public bool IsReport => Kind is WorkspaceNodeKind.WordReport or WorkspaceNodeKind.PdfReport;
+
+    /// <summary>Nó aberto na árvore. Ligada em duas vias ao <c>TreeViewItem</c>.</summary>
+    public bool IsExpanded
+    {
+        get => _isExpanded;
+        set => SetProperty(ref _isExpanded, value);
+    }
+
+    /// <summary>Nó selecionado na árvore. Ligada em duas vias ao <c>TreeViewItem</c>.</summary>
+    public bool IsSelected
+    {
+        get => _isSelected;
+        set => SetProperty(ref _isSelected, value);
+    }
 
     /// <summary>Os filhos do nó, conforme o nível.</summary>
     public ObservableCollection<WorkspaceNode> Children { get; } = new();

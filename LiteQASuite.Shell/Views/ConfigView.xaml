@@ -20,5 +20,15 @@
                            Foreground="{DynamicResource Brush.Foreground}"/>
             </DockPanel>
         </Border>
+
+        <TextBlock Text="Tema" FontSize="15" FontWeight="SemiBold" Margin="0,24,0,6"
+                   Foreground="{DynamicResource Brush.Foreground}"/>
+
+        <CheckBox Content="Ativar tema claro" IsChecked="{Binding IsLightTheme}"
+                  Foreground="{DynamicResource Brush.Foreground}"/>
+
+        <TextBlock Text="O padrão é o escuro. A escolha é lembrada entre sessões."
+                   Margin="0,6,0,0" FontSize="12"
+                   Foreground="{DynamicResource Brush.ForegroundMuted}"/>
     </StackPanel>
 </UserControl>

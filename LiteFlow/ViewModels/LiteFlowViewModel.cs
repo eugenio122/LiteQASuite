@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using LiteFlow.Export;
 using LiteFlow.Models;
@@ -69,7 +70,10 @@ public sealed class LiteFlowViewModel : ViewModelBase
         _settings = settings;
 
         _cache = new EvidenceCache();
-        _autoSave = new AutoSaveScheduler(SaveSnapshotAsync, AutoSaveDelay);
+        _autoSave = new AutoSaveScheduler(SaveSnapshotAsync, AutoSaveDelay)
+        {
+            IsEnabled = settings.AutoSaveEnabled
+        };
 
         StartScenarioCommand = new RelayCommand(StartScenario);
         OpenNodeCommand = new RelayCommand(
@@ -93,6 +97,28 @@ public sealed class LiteFlowViewModel : ViewModelBase
         ExportCommand = new RelayCommand(
             () => _ = ExportAsync(),
             () => _session is not null && Steps.Count > 0 && !IsExporting);
+
+        OpenScenarioFileCommand = new RelayCommand(OpenScenarioFile);
+        OpenFolderCommand = new RelayCommand(OpenScenarioFolder, () => _session is not null);
+        ToggleAutoSaveCommand = new RelayCommand(() => AutoSaveEnabled = !AutoSaveEnabled);
+        PasteImageCommand = new RelayCommand(PasteImage, () => _session is not null);
+        AddBlankCommand = new RelayCommand(AddBlankEvidence, () => _session is not null);
+
+        SetFontFamilyCommand = new RelayCommand(parameter =>
+        {
+            if (parameter is string family) FontFamilyName = family;
+        });
+
+        SetFontSizeCommand = new RelayCommand(parameter =>
+        {
+            if (parameter is double size) FontSize = size;
+            else if (parameter is string text && double.TryParse(text, out var parsed)) FontSize = parsed;
+        });
+
+        SetPenColorCommand = new RelayCommand(parameter =>
+        {
+            if (parameter is string hex) PenColor = hex;
+        });
 
         RefreshWorkspace();
         PublishSessionState();
@@ -123,6 +149,137 @@ public sealed class LiteFlowViewModel : ViewModelBase
     public ICommand ImportTemplateCommand { get; }
     public ICommand RemoveTemplateCommand { get; }
     public ICommand ExportCommand { get; }
+    public ICommand OpenScenarioFileCommand { get; }
+    public ICommand OpenFolderCommand { get; }
+    public ICommand ToggleAutoSaveCommand { get; }
+    public ICommand PasteImageCommand { get; }
+    public ICommand AddBlankCommand { get; }
+    public ICommand SetFontFamilyCommand { get; }
+    public ICommand SetFontSizeCommand { get; }
+    public ICommand SetPenColorCommand { get; }
+
+    // --------------------------------------------- barra de ferramentas
+
+    /// <summary>
+    /// A paleta do seletor de cor. Doze cores fixas, como o LiteShot — o WPF não
+    /// traz seletor de cor, e um diálogo completo do Windows não cabe num swatch de
+    /// barra de ferramentas.
+    /// </summary>
+    public IReadOnlyList<string> PenColors { get; } = new[]
+    {
+        "#FFE05656", "#FFD9A343", "#FF3FB950", "#FF2563EB",
+        "#FF8B5CF6", "#FFEC4899", "#FF14B8A6", "#FFF97316",
+        "#FF000000", "#FF6B7280", "#FFFFFFFF", "#FF1E3A8A"
+    };
+
+    /// <summary>
+    /// O autosave está ligado. É o indicador clicável da barra — desligar deixa o
+    /// cenário a cargo do Salvar manual e do Ctrl+S.
+    ///
+    /// Reverte a decisão de agosto ("sempre ligado, sem toggle") a pedido: num
+    /// cenário grande, cada gravação reescreve o <c>.lflow</c> inteiro com as
+    /// imagens dentro, e isso se sente.
+    /// </summary>
+    public bool AutoSaveEnabled
+    {
+        get => _autoSave.IsEnabled;
+        set
+        {
+            if (_autoSave.IsEnabled == value) return;
+
+            _autoSave.IsEnabled = value;
+            _settings.AutoSaveEnabled = value;
+            _settingsStore.Save(_settings);
+
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(AutoSaveLabel));
+        }
+    }
+
+    /// <summary>Cor da caneta em <c>#AARRGGBB</c>, persistida nas preferências.</summary>
+    public string PenColor
+    {
+        get => _settings.PenColor;
+        set
+        {
+            if (string.IsNullOrWhiteSpace(value) || _settings.PenColor == value) return;
+
+            _settings.PenColor = value;
+            _settingsStore.Save(_settings);
+
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(PenColorBrush));
+        }
+    }
+
+    /// <summary>
+    /// A cor como pincel, para o swatch da barra. Congelado: ele atravessa threads
+    /// sem risco e o WPF para de observá-lo.
+    /// </summary>
+    public Brush PenColorBrush
+    {
+        get
+        {
+            try
+            {
+                var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(_settings.PenColor));
+                brush.Freeze();
+                return brush;
+            }
+            catch (Exception)
+            {
+                return Brushes.Transparent;
+            }
+        }
+    }
+
+    /// <summary>Espessura do traço, de 1 a 20. Valor fora da faixa é aparado, não recusado.</summary>
+    public double PenThickness
+    {
+        get => _settings.PenThickness;
+        set
+        {
+            var clamped = Math.Clamp(double.IsFinite(value) ? value : 4, 1, 20);
+            if (Math.Abs(_settings.PenThickness - clamped) < 0.01) return;
+
+            _settings.PenThickness = clamped;
+            _settingsStore.Save(_settings);
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>Família da ferramenta Texto e das anotações.</summary>
+    public string FontFamilyName
+    {
+        get => _settings.FontFamily;
+        set
+        {
+            if (string.IsNullOrWhiteSpace(value) || _settings.FontFamily == value) return;
+
+            _settings.FontFamily = value;
+            _settingsStore.Save(_settings);
+
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(FontSummary));
+        }
+    }
+
+    /// <summary>Corpo da ferramenta Texto e das anotações.</summary>
+    public double FontSize
+    {
+        get => _settings.FontSize;
+        set
+        {
+            var clamped = Math.Clamp(double.IsFinite(value) ? value : 14, 6, 200);
+            if (Math.Abs(_settings.FontSize - clamped) < 0.01) return;
+
+            _settings.FontSize = clamped;
+            _settingsStore.Save(_settings);
+
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(FontSummary));
+        }
+    }
 
     // ------------------------------------------------------------------ estado
 
@@ -180,13 +337,25 @@ public sealed class LiteFlowViewModel : ViewModelBase
         private set => SetProperty(ref _isExporting, value);
     }
 
-    /// <summary>O que aparece na barra superior: "squad / ciclo / ID", ou o aviso de que não há cenário.</summary>
-    public string ScenarioLabel => _session is null
-        ? _strings.GetString("Toolbar.NoScenario")
-        : $"{_session.Squad}  /  {_session.Cycle}  /  {_session.ScenarioId}";
-
     /// <summary>Rótulo do botão de pausar, que conta o estado atual.</summary>
     public string RecordingLabel => _strings.GetString(IsRecording ? "Toolbar.Recording" : "Toolbar.Paused");
+
+    /// <summary>Rótulo do indicador de autosave, que conta o estado atual.</summary>
+    public string AutoSaveLabel => _strings.GetString(AutoSaveEnabled ? "Toolbar.Autosave.On" : "Toolbar.Autosave.Off");
+
+    /// <summary>
+    /// O que o botão Fonte mostra. O protótipo marcava a escolha com um visto
+    /// dentro do submenu; dizer a escolha no próprio botão informa o mesmo sem
+    /// obrigar a abrir o menu para saber em que fonte você está.
+    /// </summary>
+    public string FontSummary => _strings.GetString("Toolbar.Font.Summary", FontFamilyName, FontSize);
+
+    /// <summary>
+    /// A pasta do cenário aberto — é o que o footer mostra, selecionável para
+    /// copiar com Ctrl+C. A pasta, e não o <c>.lflow</c>: é ela que você cola no
+    /// Explorer ou manda para alguém.
+    /// </summary>
+    public string ScenarioFolderPath => _session?.FolderPath ?? _strings.GetString("Footer.NoPath");
 
     // ------------------------------------------------ evidência selecionada
 
@@ -205,6 +374,7 @@ public sealed class LiteFlowViewModel : ViewModelBase
             if (_selectedStep is null || _selectedStep.Step.Note == value) return;
 
             _selectedStep.Step.Note = value ?? "";
+            _selectedStep.RefreshCaption();
             OnPropertyChanged();
             MarkDirty();
         }
@@ -254,7 +424,14 @@ public sealed class LiteFlowViewModel : ViewModelBase
     public string FilePrefix
     {
         get => _session?.Document.FilePrefix ?? "";
-        set => SetDocumentValue(value, document => document.FilePrefix, (document, v) => document.FilePrefix = v);
+        set
+        {
+            SetDocumentValue(value, document => document.FilePrefix, (document, v) => document.FilePrefix = v);
+
+            // Mudar o prefixo pode desfazer a igualdade com o padrão gravado, e a
+            // caixa "Salvar como padrão" reflete essa igualdade.
+            OnPropertyChanged(nameof(SavePrefixAsDefault));
+        }
     }
 
     public string TestCaseName
@@ -361,9 +538,6 @@ public sealed class LiteFlowViewModel : ViewModelBase
     // ------------------------------------------------------------------ textos
 
     public string LabelSave => _strings.GetString("Toolbar.Save");
-    public string LabelNextSlice => _strings.GetString("Toolbar.NextSlice");
-    public string LabelPropertiesTab => _strings.GetString("Tab.Properties");
-    public string LabelWorkspaceTab => _strings.GetString("Tab.Workspace");
     public string LabelStartScenario => _strings.GetString("Workspace.Start");
     public string LabelRefresh => _strings.GetString("Workspace.Refresh");
     public string LabelWorkspaceEmpty => _strings.GetString("Workspace.Empty");
@@ -371,7 +545,6 @@ public sealed class LiteFlowViewModel : ViewModelBase
     public string LabelReveal => _strings.GetString("Workspace.Reveal");
     public string LabelDeleteScenario => _strings.GetString("Workspace.DeleteScenario");
     public string LabelRestart => _strings.GetString("Toolbar.Restart");
-    public string LabelStepsTitle => _strings.GetString("Steps.Title");
     public string LabelStepsEmpty => _strings.GetString("Steps.Empty");
     public string LabelDeleteStep => _strings.GetString("Steps.Delete");
     public string LabelEvidenceOnlyBadge => _strings.GetString("Steps.EvidenceOnlyBadge");
@@ -399,6 +572,60 @@ public sealed class LiteFlowViewModel : ViewModelBase
     public string LabelExportTitle => _strings.GetString("Export.Title");
     public string LabelExportHint => _strings.GetString("Export.Hint");
     public string LabelExportRun => _strings.GetString("Export.Run");
+    public string LabelExportPreview => _strings.GetString("Export.Preview");
+
+    public string LabelToolbarOpen => _strings.GetString("Toolbar.Open");
+    public string LabelToolbarNewScenario => _strings.GetString("Toolbar.NewScenario");
+    public string LabelUndo => _strings.GetString("Toolbar.Undo");
+    public string LabelRedo => _strings.GetString("Toolbar.Redo");
+    public string LabelToolSelect => _strings.GetString("Toolbar.Tool.Select");
+    public string LabelToolCrop => _strings.GetString("Toolbar.Tool.Crop");
+    public string LabelToolPen => _strings.GetString("Toolbar.Tool.Pen");
+    public string LabelToolLine => _strings.GetString("Toolbar.Tool.Line");
+    public string LabelToolArrow => _strings.GetString("Toolbar.Tool.Arrow");
+    public string LabelToolShape => _strings.GetString("Toolbar.Tool.Shape");
+    public string LabelToolHighlight => _strings.GetString("Toolbar.Tool.Highlight");
+    public string LabelToolText => _strings.GetString("Toolbar.Tool.Text");
+    public string LabelFontFamilyMenu => _strings.GetString("Toolbar.Font.Family");
+    public string LabelFontSizeMenu => _strings.GetString("Toolbar.Font.Size");
+    public string LabelColor => _strings.GetString("Toolbar.Color");
+    public string LabelThickness => _strings.GetString("Toolbar.Thickness");
+    public string LabelThicknessShort => _strings.GetString("Toolbar.Thickness.Short");
+    public string LabelEditorComing => _strings.GetString("Toolbar.EditorComing");
+
+    public string LabelFooterCopy => _strings.GetString("Footer.Copy");
+    public string LabelFooterOpenFolder => _strings.GetString("Footer.OpenFolder");
+
+    /// <summary>O ícone de pasta do footer. Reaproveita o da árvore do Workspace.</summary>
+    public Geometry FolderIcon => Icons.WorkspaceIcons.Cycle;
+
+    public string LabelPanelHistory => _strings.GetString("Panels.History");
+    public string LabelPanelProperties => _strings.GetString("Panels.Properties");
+    public string LabelPanelWorkspace => _strings.GetString("Panels.Workspace");
+    public string LabelPasteImage => _strings.GetString("Steps.Paste");
+    public string LabelAddBlank => _strings.GetString("Steps.Blank");
+    public string LabelSavePrefixDefault => _strings.GetString("Properties.SavePrefixDefault");
+    public string LabelScenarioIdReadOnly => _strings.GetString("Properties.Id.ReadOnly");
+    public string LabelPreviewComing => _strings.GetString("Export.PreviewComing");
+
+    /// <summary>
+    /// O prefixo atual é o padrão dos próximos cenários. Mesmo padrão do template:
+    /// a caixa reflete o estado real em vez de ser um botão disfarçado de checkbox.
+    /// </summary>
+    public bool SavePrefixAsDefault
+    {
+        get => _session is not null
+               && !string.IsNullOrEmpty(_session.Document.FilePrefix)
+               && string.Equals(_session.Document.FilePrefix, _settings.DefaultPrefix, StringComparison.Ordinal);
+        set
+        {
+            if (_session is null) return;
+
+            _settings.DefaultPrefix = value ? _session.Document.FilePrefix : "";
+            _settingsStore.Save(_settings);
+            OnPropertyChanged();
+        }
+    }
 
     // ------------------------------------------------------------- captura
 
@@ -437,15 +664,34 @@ public sealed class LiteFlowViewModel : ViewModelBase
         // A "tela limpa" do evento não é assunto nosso: é insumo de análise do
         // LiteJson, que assina o mesmo evento por conta própria. Guardá-la aqui
         // dobraria o tamanho do .lflow para nada.
-        var step = new EvidenceStep { StepId = captureEvent.StepId };
+        AppendEvidence(captureEvent.Image, captureEvent.StepId);
+    }
+
+    /// <summary>
+    /// Põe um PNG no cenário como evidência nova. É o caminho único das três
+    /// origens — captura do LiteShot, imagem colada e tela em branco —, para que
+    /// numeração, autosave e seleção não tenham três implementações.
+    /// </summary>
+    /// <param name="png">A imagem. Já em PNG, como o contrato de captura entrega.</param>
+    /// <param name="stepId">
+    /// O id do LiteShot, quando a evidência vem de uma captura; <c>null</c> gera um
+    /// novo. Nunca inventar um id para uma captura: é ele que amarra o passo ao que
+    /// o LiteJson viu no mesmo instante.
+    /// </param>
+    private void AppendEvidence(byte[] png, string? stepId = null)
+    {
+        if (_session is null) return;
+
+        var step = new EvidenceStep();
+        if (!string.IsNullOrEmpty(stepId)) step.StepId = stepId;
 
         try
         {
-            step.CachePath = _cache.Store(step.StepId, captureEvent.Image);
+            step.CachePath = _cache.Store(step.StepId, png);
         }
         catch (Exception ex)
         {
-            // Disco cheio, pasta temporária sem permissão: a captura se perde, mas
+            // Disco cheio, pasta temporária sem permissão: a evidência se perde, mas
             // o cenário que já está aberto não pode cair junto.
             StatusMessage = _strings.GetString("Status.CaptureFailed", ex.Message);
             _context.Notifications.Show(StatusMessage, NotificationKind.Error);
@@ -460,6 +706,32 @@ public sealed class LiteFlowViewModel : ViewModelBase
         Reindex();
         SelectedStep = stepViewModel;
         MarkDirty();
+    }
+
+    /// <summary>
+    /// Cola a imagem da área de transferência como evidência. Funciona com a
+    /// gravação pausada: pausar é sobre a captura automática do LiteShot, e colar é
+    /// um gesto deliberado.
+    /// </summary>
+    private void PasteImage()
+    {
+        if (_session is null) return;
+
+        var png = EvidenceImage.FromClipboard();
+        if (png is null)
+        {
+            StatusMessage = _strings.GetString("Status.NoImageInClipboard");
+            return;
+        }
+
+        AppendEvidence(png);
+    }
+
+    /// <summary>Acrescenta uma folha branca — separador ou capa de um bloco.</summary>
+    private void AddBlankEvidence()
+    {
+        if (_session is null) return;
+        AppendEvidence(EvidenceImage.CreateBlank());
     }
 
     /// <summary>
@@ -524,7 +796,7 @@ public sealed class LiteFlowViewModel : ViewModelBase
 
                     var scenarioNode = new WorkspaceNode(
                         WorkspaceNodeKind.Scenario,
-                        BuildScenarioLabel(scenarioId, summary.TestCaseName),
+                        BuildScenarioLabel(summary.FilePrefix, scenarioId, summary.TestCaseName),
                         folder, squad, cycle, scenarioId);
 
                     foreach (var report in ListReports(folder))
@@ -537,6 +809,41 @@ public sealed class LiteFlowViewModel : ViewModelBase
             }
 
             WorkspaceTree.Add(squadNode);
+        }
+
+        SelectCurrentScenario();
+    }
+
+    /// <summary>
+    /// Deixa o cenário aberto <b>expandido e selecionado</b> na árvore. É o que
+    /// faz a aba Workspace abrir mostrando onde você está, em vez de uma árvore
+    /// fechada que obriga a procurar de novo o cenário que já está na tela.
+    /// </summary>
+    private void SelectCurrentScenario()
+    {
+        if (_session is null) return;
+
+        foreach (var squadNode in WorkspaceTree)
+        {
+            if (!string.Equals(squadNode.Squad, _session.Squad, StringComparison.OrdinalIgnoreCase)) continue;
+
+            squadNode.IsExpanded = true;
+
+            foreach (var cycleNode in squadNode.Children)
+            {
+                if (!string.Equals(cycleNode.Cycle, _session.Cycle, StringComparison.OrdinalIgnoreCase)) continue;
+
+                cycleNode.IsExpanded = true;
+
+                foreach (var scenarioNode in cycleNode.Children)
+                {
+                    if (!string.Equals(scenarioNode.ScenarioId, _session.ScenarioId, StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    scenarioNode.IsSelected = true;
+                    return;
+                }
+            }
         }
     }
 
@@ -576,14 +883,74 @@ public sealed class LiteFlowViewModel : ViewModelBase
     /// ser longo, então vira uma linha só e é cortado — a árvore é um índice, não
     /// o lugar de ler o cenário.
     /// </summary>
-    private static string BuildScenarioLabel(string scenarioId, string testCaseName)
+    private static string BuildScenarioLabel(string prefix, string scenarioId, string testCaseName)
     {
-        if (string.IsNullOrWhiteSpace(testCaseName)) return scenarioId;
+        // O prefixo cola no ID sem separador: "PED-" + "1042" é "PED-1042", que é
+        // como o cenário é chamado no dia a dia e como a pasta costuma se chamar.
+        var name = (prefix ?? "").Trim() + scenarioId;
+
+        if (string.IsNullOrWhiteSpace(testCaseName)) return name;
 
         var flattened = string.Join(' ', testCaseName.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
         if (flattened.Length > 60) flattened = flattened[..57] + "…";
 
-        return $"{scenarioId} — {flattened}";
+        return $"{name} — {flattened}";
+    }
+
+    /// <summary>
+    /// O "Abrir" da barra: escolhe um <c>.lflow</c> pelo diálogo do Windows.
+    ///
+    /// <b>Só abre cenário que esteja dentro do Workspace</b>, e o motivo é
+    /// estrutural: o squad e o ciclo do cenário são lidos do caminho
+    /// (<c>raiz/squad/ciclo/id/id.lflow</c>). Um <c>.lflow</c> solto numa pasta de
+    /// downloads não tem onde encaixar na hierarquia, e abrir sem squad nem ciclo
+    /// produziria um cenário que não salva no lugar certo.
+    /// </summary>
+    private void OpenScenarioFile()
+    {
+        var root = _context.Workspace.RootPath;
+        if (root is null) return;
+
+        var dialog = new OpenFileDialog
+        {
+            Title = _strings.GetString("Toolbar.Open"),
+            Filter = "Cenário do LiteFlow (*.lflow)|*.lflow",
+            InitialDirectory = Directory.Exists(root) ? root : ""
+        };
+
+        if (dialog.ShowDialog() != true) return;
+
+        var file = Path.GetFullPath(dialog.FileName);
+        var rootPath = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar);
+
+        if (!file.StartsWith(rootPath + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+        {
+            StatusMessage = _strings.GetString("Status.OutsideWorkspace");
+            _context.Notifications.Show(StatusMessage, NotificationKind.Warning);
+            return;
+        }
+
+        var parts = file[(rootPath.Length + 1)..].Split(Path.DirectorySeparatorChar);
+        if (parts.Length != 4)
+        {
+            StatusMessage = _strings.GetString("Status.NotAScenario");
+            _context.Notifications.Show(StatusMessage, NotificationKind.Warning);
+            return;
+        }
+
+        var squad = parts[0];
+        var cycle = parts[1];
+        var id = parts[2];
+
+        OpenScenario(new WorkspaceNode(
+            WorkspaceNodeKind.Scenario, id, Path.GetDirectoryName(file)!, squad, cycle, id));
+    }
+
+    /// <summary>Abre a pasta do cenário no Explorer — o botão do footer.</summary>
+    private void OpenScenarioFolder()
+    {
+        if (_session is null) return;
+        OpenExternal(_session.FolderPath);
     }
 
     /// <summary>
@@ -1151,7 +1518,7 @@ public sealed class LiteFlowViewModel : ViewModelBase
     private void RaiseScenarioProperties()
     {
         OnPropertyChanged(nameof(HasScenario));
-        OnPropertyChanged(nameof(ScenarioLabel));
+        OnPropertyChanged(nameof(ScenarioFolderPath));
         OnPropertyChanged(nameof(ScenarioId));
         OnPropertyChanged(nameof(CycleName));
         OnPropertyChanged(nameof(SquadName));
@@ -1163,6 +1530,7 @@ public sealed class LiteFlowViewModel : ViewModelBase
         OnPropertyChanged(nameof(LayoutIndex));
         OnPropertyChanged(nameof(IsMobileLayout));
         OnPropertyChanged(nameof(MobileColumns));
+        OnPropertyChanged(nameof(SavePrefixAsDefault));
 
         RaiseTemplateProperties();
         RaiseSelectedStepProperties();

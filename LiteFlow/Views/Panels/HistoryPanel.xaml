@@ -1,0 +1,133 @@
+﻿<UserControl x:Class="LiteFlow.Views.Panels.HistoryPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="{DynamicResource Brush.SurfaceAlt}"
+             Foreground="{DynamicResource Brush.Foreground}">
+
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="pack://application:,,,/LiteFlow;component/Views/LiteFlowStyles.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </UserControl.Resources>
+
+    <!--
+        O painel não desenha o próprio título: quem o nomeia é o container — hoje a
+        coluna da tela, depois a aba da doca. É o que permite hospedá-lo sem
+        duplicar o nome.
+    -->
+    <DockPanel>
+
+        <!-- Colar imagem e Tela em branco vieram do LiteFlow 1.x pelo protótipo:
+             colar um print feito por outra ferramenta, e usar uma folha branca como
+             separador de um bloco de evidências. -->
+        <StackPanel DockPanel.Dock="Bottom" Margin="6,8,6,8">
+            <Button Content="{Binding LabelPasteImage}"
+                    Command="{Binding PasteImageCommand}"
+                    Padding="8,4"/>
+            <Button Content="{Binding LabelAddBlank}"
+                    Command="{Binding AddBlankCommand}"
+                    Padding="8,4"
+                    Margin="0,6,0,0"/>
+        </StackPanel>
+
+        <Grid>
+            <ListBox ItemsSource="{Binding Steps}"
+                     SelectedItem="{Binding SelectedStep}"
+                     Background="Transparent"
+                     BorderThickness="0"
+                     HorizontalContentAlignment="Stretch"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                     VirtualizingStackPanel.IsVirtualizing="True"
+                     VirtualizingStackPanel.VirtualizationMode="Recycling">
+
+                <ListBox.InputBindings>
+                    <KeyBinding Key="Delete" Command="{Binding DeleteStepCommand}"/>
+                </ListBox.InputBindings>
+
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <StackPanel Margin="3">
+                            <Grid>
+                                <Border Background="{DynamicResource Brush.Surface}"
+                                        BorderBrush="{DynamicResource Brush.Border}"
+                                        BorderThickness="1"
+                                        CornerRadius="4"
+                                        Padding="3">
+                                    <Image Source="{Binding Thumbnail}"
+                                           Stretch="Uniform"
+                                           MaxHeight="104"/>
+                                </Border>
+
+                                <Border HorizontalAlignment="Left"
+                                        VerticalAlignment="Top"
+                                        Margin="-2,-2,0,0"
+                                        MinWidth="20"
+                                        Padding="5,1"
+                                        CornerRadius="9"
+                                        Background="{DynamicResource Brush.Accent}">
+                                    <TextBlock Text="{Binding DisplayIndex}"
+                                               FontSize="11"
+                                               FontWeight="Bold"
+                                               HorizontalAlignment="Center"
+                                               Foreground="{DynamicResource Brush.AccentForeground}"/>
+                                </Border>
+
+                                <Border HorizontalAlignment="Left"
+                                        VerticalAlignment="Bottom"
+                                        Margin="2,0,0,2"
+                                        Padding="5,1"
+                                        CornerRadius="3"
+                                        Background="{DynamicResource Brush.Warning}"
+                                        Visibility="{Binding IsEvidenceOnly, Converter={StaticResource BoolToVisibility}}">
+                                    <TextBlock Text="{Binding DataContext.LabelEvidenceOnlyBadge, RelativeSource={RelativeSource AncestorType=ListBox}}"
+                                               FontSize="9"
+                                               FontWeight="Bold"
+                                               Foreground="{DynamicResource Brush.Background}"/>
+                                </Border>
+
+                                <Button Content="✕"
+                                        HorizontalAlignment="Right"
+                                        VerticalAlignment="Top"
+                                        Margin="0,-2,-2,0"
+                                        Width="20" Height="20"
+                                        Padding="0"
+                                        FontSize="10"
+                                        Command="{Binding DataContext.DeleteStepCommand, RelativeSource={RelativeSource AncestorType=ListBox}}"
+                                        CommandParameter="{Binding}"
+                                        ToolTip="{Binding DataContext.LabelDeleteStep, RelativeSource={RelativeSource AncestorType=ListBox}}"/>
+                            </Grid>
+
+                            <!-- Legenda: a primeira linha da nota. Evidência não tem
+                                 nome de arquivo — as imagens vivem dentro do .lflow. -->
+                            <TextBlock Text="{Binding Caption}"
+                                       FontSize="11"
+                                       Margin="2,3,2,0"
+                                       TextTrimming="CharacterEllipsis"
+                                       Foreground="{DynamicResource Brush.ForegroundMuted}"/>
+                        </StackPanel>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+
+            <TextBlock Text="{Binding LabelStepsEmpty}"
+                       TextWrapping="Wrap"
+                       Margin="12"
+                       VerticalAlignment="Top"
+                       IsHitTestVisible="False"
+                       Foreground="{DynamicResource Brush.ForegroundMuted}">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Setter Property="Visibility" Value="Collapsed"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Steps.Count}" Value="0">
+                                <Setter Property="Visibility" Value="Visible"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+        </Grid>
+    </DockPanel>
+</UserControl>

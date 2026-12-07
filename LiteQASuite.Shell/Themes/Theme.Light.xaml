@@ -12,5 +12,6 @@
 
     <SolidColorBrush x:Key="Brush.Warning" Color="#B7791F"/>
     <SolidColorBrush x:Key="Brush.Danger" Color="#C53030"/>
+    <SolidColorBrush x:Key="Brush.Success" Color="#2EA043"/>
 
 </ResourceDictionary>

@@ -1,0 +1,197 @@
+﻿<UserControl x:Class="LiteFlow.Views.Panels.PropertiesPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="{DynamicResource Brush.Surface}"
+             Foreground="{DynamicResource Brush.Foreground}">
+
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="pack://application:,,,/LiteFlow;component/Views/LiteFlowStyles.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+
+            <!-- Chip da tag do template. As tags {CASO} {QA} {DATA} {OBS} ficam
+                 visíveis de propósito: são elas que amarram o campo ao marcador
+                 dentro do .docx, e quem monta o template precisa saber qual é qual. -->
+            <Style TargetType="Border" x:Key="TagChip">
+                <Setter Property="Background" Value="{DynamicResource Brush.SurfaceAlt}"/>
+                <Setter Property="CornerRadius" Value="3"/>
+                <Setter Property="Padding" Value="4,0"/>
+                <Setter Property="Margin" Value="6,0,0,0"/>
+                <Setter Property="VerticalAlignment" Value="Center"/>
+            </Style>
+            <Style TargetType="TextBlock" x:Key="TagText">
+                <Setter Property="FontSize" Value="10.5"/>
+                <Setter Property="Foreground" Value="{DynamicResource Brush.ForegroundMuted}"/>
+            </Style>
+        </ResourceDictionary>
+    </UserControl.Resources>
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="14,12,14,18" IsEnabled="{Binding HasScenario}">
+
+            <!-- ================= 1. ANOTAÇÕES DA EVIDÊNCIA ================= -->
+            <StackPanel IsEnabled="{Binding HasSelectedStep}">
+                <TextBlock Text="{Binding LabelEvidenceNote}" Style="{StaticResource FieldLabel}" Margin="0,0,0,4"/>
+                <TextBox Text="{Binding SelectedStepNote, UpdateSourceTrigger=PropertyChanged}"
+                         AcceptsReturn="True" TextWrapping="Wrap" Height="88"
+                         VerticalScrollBarVisibility="Auto"/>
+
+                <CheckBox Content="{Binding LabelEvidenceOnly}"
+                          IsChecked="{Binding SelectedStepEvidenceOnly}"
+                          Margin="0,10,0,0"/>
+                <CheckBox Content="{Binding LabelTextBelowImage}"
+                          IsChecked="{Binding SelectedStepTextBelowImage}"
+                          Margin="0,6,0,0"/>
+            </StackPanel>
+
+            <Border Style="{StaticResource Divider}"/>
+
+            <!-- ==================== 2. DADOS DO TESTE ==================== -->
+            <TextBlock Text="{Binding LabelPropertiesTitle}" Style="{StaticResource SectionTitle}"/>
+
+            <!-- 2.1 Prefixo + Salvar como padrão -->
+            <TextBlock Text="{Binding LabelPrefix}" Style="{StaticResource FieldLabel}" Margin="0,0,0,4"/>
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="110"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <TextBox Grid.Column="0"
+                         Text="{Binding FilePrefix, UpdateSourceTrigger=PropertyChanged}"/>
+                <CheckBox Grid.Column="1"
+                          Content="{Binding LabelSavePrefixDefault}"
+                          IsChecked="{Binding SavePrefixAsDefault}"
+                          VerticalAlignment="Center"
+                          Margin="10,0,0,0"/>
+            </Grid>
+
+            <!-- 2.2 Nome do arquivo (ID) — só leitura: é ele que nomeia a pasta e o arquivo -->
+            <TextBlock Text="{Binding LabelScenarioId}" Style="{StaticResource FieldLabel}"/>
+            <TextBox Text="{Binding ScenarioId, Mode=OneWay}"
+                     IsReadOnly="True"
+                     ToolTip="{Binding LabelScenarioIdReadOnly}"/>
+
+            <!-- 2.3 Caso de teste {CASO} -->
+            <StackPanel Orientation="Horizontal" Margin="0,12,0,4">
+                <TextBlock Text="{Binding LabelTestCase}" Foreground="{DynamicResource Brush.ForegroundMuted}"/>
+                <Border Style="{StaticResource TagChip}">
+                    <TextBlock Text="{}{CASO}" Style="{StaticResource TagText}"/>
+                </Border>
+            </StackPanel>
+            <TextBox Text="{Binding TestCaseName, UpdateSourceTrigger=PropertyChanged}"
+                     AcceptsReturn="True" TextWrapping="Wrap" Height="46"
+                     VerticalScrollBarVisibility="Auto"/>
+
+            <!-- 2.4 Executor {QA} -->
+            <StackPanel Orientation="Horizontal" Margin="0,12,0,4">
+                <TextBlock Text="{Binding LabelExecutor}" Foreground="{DynamicResource Brush.ForegroundMuted}"/>
+                <Border Style="{StaticResource TagChip}">
+                    <TextBlock Text="{}{QA}" Style="{StaticResource TagText}"/>
+                </Border>
+            </StackPanel>
+            <TextBox Text="{Binding Executor, UpdateSourceTrigger=PropertyChanged}"/>
+
+            <!-- 2.5 Data {DATA} -->
+            <StackPanel Orientation="Horizontal" Margin="0,12,0,4">
+                <TextBlock Text="{Binding LabelDate}" Foreground="{DynamicResource Brush.ForegroundMuted}"/>
+                <Border Style="{StaticResource TagChip}">
+                    <TextBlock Text="{}{DATA}" Style="{StaticResource TagText}"/>
+                </Border>
+            </StackPanel>
+            <TextBox Text="{Binding TestDate, UpdateSourceTrigger=PropertyChanged}"/>
+
+            <!-- 2.6 Comentários {OBS} -->
+            <StackPanel Orientation="Horizontal" Margin="0,12,0,4">
+                <TextBlock Text="{Binding LabelComments}" Foreground="{DynamicResource Brush.ForegroundMuted}"/>
+                <Border Style="{StaticResource TagChip}">
+                    <TextBlock Text="{}{OBS}" Style="{StaticResource TagText}"/>
+                </Border>
+            </StackPanel>
+            <TextBox Text="{Binding Comments, UpdateSourceTrigger=PropertyChanged}"
+                     AcceptsReturn="True" TextWrapping="Wrap" Height="64"
+                     VerticalScrollBarVisibility="Auto"/>
+
+            <!-- 2.7 e 2.8 Layout + Colunas -->
+            <Grid Margin="0,0,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="10"/>
+                    <ColumnDefinition Width="86"/>
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0">
+                    <TextBlock Text="{Binding LabelLayout}" Style="{StaticResource FieldLabel}"/>
+                    <ComboBox SelectedIndex="{Binding LayoutIndex}">
+                        <ComboBoxItem Content="{Binding LabelLayoutPadrao}"/>
+                        <ComboBoxItem Content="{Binding LabelLayoutMobile}"/>
+                    </ComboBox>
+                </StackPanel>
+
+                <StackPanel Grid.Column="2">
+                    <TextBlock Text="{Binding LabelMobileColumns}" Style="{StaticResource FieldLabel}"/>
+                    <ComboBox ItemsSource="{Binding MobileColumnOptions}"
+                              SelectedItem="{Binding MobileColumns}"
+                              IsEnabled="{Binding IsMobileLayout}"/>
+                </StackPanel>
+            </Grid>
+
+            <!-- 2.9 Template do relatório -->
+            <TextBlock Text="{Binding LabelTemplateTitle}" Style="{StaticResource FieldLabel}"/>
+            <TextBox Text="{Binding TemplateName, Mode=OneWay}"
+                     IsReadOnly="True"
+                     ToolTip="{Binding TemplateName}"/>
+            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                <Button Content="{Binding LabelTemplateImport}"
+                        Command="{Binding ImportTemplateCommand}"
+                        Padding="10,5"/>
+                <Button Content="{Binding LabelTemplateRemove}"
+                        Command="{Binding RemoveTemplateCommand}"
+                        Padding="10,5"
+                        Margin="8,0,0,0"/>
+            </StackPanel>
+            <CheckBox Content="{Binding LabelTemplateAsDefault}"
+                      IsChecked="{Binding UseTemplateAsDefault}"
+                      IsEnabled="{Binding HasTemplate}"
+                      Margin="0,10,0,0"/>
+
+            <Border Style="{StaticResource Divider}"/>
+
+            <!-- 2.10 Formatos e 2.11 Pré-visualizar / Exportar -->
+            <TextBlock Text="{Binding LabelExportTitle}" Style="{StaticResource SectionTitle}"/>
+            <TextBlock Text="{Binding LabelExportHint}"
+                       FontSize="11"
+                       TextWrapping="Wrap"
+                       Margin="0,0,0,8"
+                       Foreground="{DynamicResource Brush.ForegroundMuted}"/>
+
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                <CheckBox Content="DOCX" IsChecked="{Binding ExportWord}"/>
+                <CheckBox Content="PDF" IsChecked="{Binding ExportPdf}" Margin="16,0,0,0"/>
+            </StackPanel>
+
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="8"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- O preview chega na fatia do WebView2; o botão já nasce no lugar
+                     para a tela não mudar de forma depois. -->
+                <Button Grid.Column="0"
+                        Content="{Binding LabelExportPreview}"
+                        IsEnabled="False"
+                        Padding="12,8"
+                        ToolTip="{Binding LabelPreviewComing}"/>
+
+                <Button Grid.Column="2"
+                        Content="{Binding LabelExportRun}"
+                        Command="{Binding ExportCommand}"
+                        Padding="12,8"
+                        FontWeight="SemiBold"/>
+            </Grid>
+
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

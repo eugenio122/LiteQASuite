@@ -1,0 +1,92 @@
+﻿<Window x:Class="LiteFlow.Views.ReportPreviewWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
+        Title="{Binding Title}"
+        Width="1100" Height="820"
+        MinWidth="700" MinHeight="500"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="{DynamicResource Brush.Background}"
+        Foreground="{DynamicResource Brush.Foreground}">
+
+    <Window.InputBindings>
+        <KeyBinding Key="Escape" Command="{Binding CloseCommand}"/>
+    </Window.InputBindings>
+
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="pack://application:,,,/LiteFlow;component/Views/LiteFlowStyles.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+            <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+        </ResourceDictionary>
+    </Window.Resources>
+
+    <DockPanel>
+
+        <!-- Barra da janela: nossa. A barra do visualizador de PDF fica logo abaixo,
+             já sem Imprimir e sem Salvar. -->
+        <Border DockPanel.Dock="Top"
+                Background="{DynamicResource Brush.Surface}"
+                BorderBrush="{DynamicResource Brush.Border}"
+                BorderThickness="0,0,0,1"
+                Padding="12,8">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <Button Content="{Binding LabelExport}"
+                            Command="{Binding ExportCommand}"
+                            IsEnabled="{Binding IsReady}"
+                            Padding="14,5"
+                            FontWeight="SemiBold"/>
+                    <Button Content="{Binding LabelClose}"
+                            Command="{Binding CloseCommand}"
+                            Padding="14,5"
+                            Margin="8,0,0,0"/>
+                </StackPanel>
+
+                <TextBlock Text="{Binding Title}"
+                           VerticalAlignment="Center"
+                           FontWeight="SemiBold"/>
+            </DockPanel>
+        </Border>
+
+        <Grid>
+
+            <!-- ESTADO 1: gerando. Montar o DOCX e converter leva segundos num
+                 cenário com muitos prints; sem isto a janela pareceria travada. -->
+            <StackPanel VerticalAlignment="Center"
+                        HorizontalAlignment="Center"
+                        Visibility="{Binding IsGenerating, Converter={StaticResource BoolToVis}}">
+                <TextBlock Text="{Binding LabelGenerating}"
+                           HorizontalAlignment="Center"
+                           Margin="0,0,0,14"
+                           Foreground="{DynamicResource Brush.ForegroundMuted}"/>
+                <ProgressBar IsIndeterminate="True" Width="240" Height="4"/>
+            </StackPanel>
+
+            <!-- ESTADO 2: o PDF de verdade. -->
+            <wv2:WebView2 x:Name="Browser"
+                          Visibility="{Binding IsReady, Converter={StaticResource BoolToVis}}"/>
+
+            <!-- ESTADO 3: falhou. Sem conversor instalado, o .docx continua gerável
+                 — oferecer abri-lo é melhor do que só dizer que não deu. -->
+            <StackPanel VerticalAlignment="Center"
+                        HorizontalAlignment="Center"
+                        MaxWidth="520"
+                        Visibility="{Binding HasFailed, Converter={StaticResource BoolToVis}}">
+                <TextBlock Text="{Binding Message}"
+                           TextWrapping="Wrap"
+                           TextAlignment="Center"
+                           Foreground="{DynamicResource Brush.Foreground}"/>
+                <Button Content="{Binding LabelOpenDocx}"
+                        Command="{Binding OpenDocxCommand}"
+                        Visibility="{Binding CanOfferWord, Converter={StaticResource BoolToVis}}"
+                        HorizontalAlignment="Center"
+                        Padding="14,6"
+                        Margin="0,16,0,0"/>
+            </StackPanel>
+
+        </Grid>
+    </DockPanel>
+</Window>

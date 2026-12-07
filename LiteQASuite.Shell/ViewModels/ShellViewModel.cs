@@ -2,6 +2,8 @@
 using LiteQASuite.Core.Modules;
 using LiteQASuite.Core.Mvvm;
 using LiteQASuite.Core.Workspace;
+using LiteQASuite.Shell.Models;
+using LiteQASuite.Shell.Storage;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -27,11 +29,18 @@ public sealed class ShellViewModel : ViewModelBase
         set => SetProperty(ref _selected, value);
     }
 
-    public ShellViewModel(IReadOnlyList<IModule> modules, ILanguageManager language, IWorkspaceService workspace)
+    public ShellViewModel(
+        IReadOnlyList<IModule> modules,
+        ILanguageManager language,
+        IWorkspaceService workspace,
+        ThemeManager theme,
+        SettingsStore settings,
+        ShellSettings shellSettings)
     {
         var items = new List<NavItem>
         {
-            new SettingsNavItem(new ConfigViewModel(workspace))   // no topo, como o "Geral" antigo
+            // no topo, como o "Geral" antigo
+            new SettingsNavItem(new ConfigViewModel(workspace, theme, settings, shellSettings))
         };
         items.AddRange(modules.Select(m => new ModuleNavItem(m, language)));
 

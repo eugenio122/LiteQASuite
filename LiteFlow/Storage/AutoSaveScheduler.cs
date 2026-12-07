@@ -26,6 +26,7 @@ public sealed class AutoSaveScheduler : IDisposable
     private bool _isDirty;
     private bool _isSaving;
     private bool _isDisposed;
+    private bool _isEnabled = true;
 
     /// <param name="save">O salvamento propriamente dito. Chamado na thread de interface.</param>
     /// <param name="delay">Quanto tempo de silêncio antes de gravar.</param>
@@ -39,12 +40,39 @@ public sealed class AutoSaveScheduler : IDisposable
     /// <summary><c>true</c> quando há alteração ainda não gravada.</summary>
     public bool IsDirty => _isDirty;
 
-    /// <summary>Algo mudou: reinicia a contagem.</summary>
+    /// <summary>
+    /// Com o autosave desligado, <see cref="MarkDirty"/> continua anotando que há
+    /// alteração pendente — ela só não é gravada sozinha. Isso importa: o
+    /// <c>Flush</c> do Salvar manual, da troca de cenário e do encerramento
+    /// continua achando o que gravar, então desligar o autosave não é o mesmo que
+    /// perder trabalho.
+    ///
+    /// Desligar existe porque, com as imagens embutidas no <c>.lflow</c>, cada
+    /// gravação reescreve o arquivo inteiro — num cenário grande isso se sente.
+    /// </summary>
+    public bool IsEnabled
+    {
+        get => _isEnabled;
+        set
+        {
+            _isEnabled = value;
+
+            if (_isDisposed) return;
+
+            if (!value) _timer.Stop();
+            else if (_isDirty) MarkDirty();
+        }
+    }
+
+    /// <summary>Algo mudou: reinicia a contagem, se o autosave estiver ligado.</summary>
     public void MarkDirty()
     {
         if (_isDisposed) return;
 
         _isDirty = true;
+
+        if (!_isEnabled) return;
+
         _timer.Stop();
         _timer.Start();
     }
