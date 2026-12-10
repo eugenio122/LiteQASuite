@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 
 namespace LiteFlow.Models;
 
@@ -59,4 +60,37 @@ public sealed class Annotation
         FontFamily = FontFamily,
         FontSize = FontSize
     };
+
+    /// <summary>
+    /// Duas anotações são a mesma coisa desenhada?
+    ///
+    /// Serve ao desfazer: ao devolver um retrato, o ViewModel precisa saber quais
+    /// evidências de fato mudaram, para refazer só as miniaturas delas em vez das
+    /// quarenta. <b>Vive ao lado do <see cref="Clone"/> de propósito</b> — os dois
+    /// percorrem a mesma lista de campos, e um campo novo que entre num e não no
+    /// outro vira um bug silencioso.
+    /// </summary>
+    public bool Matches(Annotation other)
+    {
+        if (ReferenceEquals(this, other)) return true;
+
+        if (Kind != other.Kind) return false;
+        if (!string.Equals(Color, other.Color, StringComparison.Ordinal)) return false;
+        if (!string.Equals(Text, other.Text, StringComparison.Ordinal)) return false;
+        if (!string.Equals(FontFamily, other.FontFamily, StringComparison.Ordinal)) return false;
+
+        // Tolerância de meio pixel de imagem: o arrasto produz valores contínuos, e
+        // comparar double por igualdade exata acusaria diferença onde não há.
+        if (Math.Abs(Thickness - other.Thickness) > 0.5) return false;
+        if (Math.Abs(FontSize - other.FontSize) > 0.5) return false;
+
+        if (Points.Count != other.Points.Count) return false;
+
+        for (var i = 0; i < Points.Count; i++)
+        {
+            if (Math.Abs(Points[i] - other.Points[i]) > 0.5) return false;
+        }
+
+        return true;
+    }
 }

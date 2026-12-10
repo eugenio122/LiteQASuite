@@ -177,13 +177,13 @@
                     <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
 
-                <!-- O preview chega na fatia do WebView2; o botão já nasce no lugar
-                     para a tela não mudar de forma depois. -->
+                <!-- Abre o relatório montado numa janela própria, sem gravar nada.
+                     As caixas DOCX/PDF acima são da exportação: o preview é sempre
+                     PDF, porque é o que dá para mostrar paginado. -->
                 <Button Grid.Column="0"
                         Content="{Binding LabelExportPreview}"
-                        IsEnabled="False"
-                        Padding="12,8"
-                        ToolTip="{Binding LabelPreviewComing}"/>
+                        Command="{Binding PreviewCommand}"
+                        Padding="12,8"/>
 
                 <Button Grid.Column="2"
                         Content="{Binding LabelExportRun}"

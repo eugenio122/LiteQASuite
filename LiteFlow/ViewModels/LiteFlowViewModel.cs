@@ -10,9 +10,12 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using LiteFlow.Docking;
+using LiteFlow.Editing;
 using LiteFlow.Export;
 using LiteFlow.Models;
 using LiteFlow.Platform;
+using LiteFlow.Preview;
 using LiteFlow.Scenario;
 using LiteFlow.Storage;
 using LiteFlow.Views;
@@ -51,8 +54,11 @@ public sealed class LiteFlowViewModel : ViewModelBase
     private readonly TemplateStore _templates = new();
     private readonly EvidenceCache _cache;
     private readonly AutoSaveScheduler _autoSave;
+    private readonly ScenarioHistory _history = new();
+    private readonly AnnotationEditor _editor;
 
     private ScenarioSession? _session;
+    private EditorTool _activeTool = EditorTool.Select;
     private EvidenceStepViewModel? _selectedStep;
     private BitmapSource? _currentImage;
     private string _statusMessage = "";
@@ -74,6 +80,21 @@ public sealed class LiteFlowViewModel : ViewModelBase
         {
             IsEnabled = settings.AutoSaveEnabled
         };
+
+        _history.Restored += ApplySnapshot;
+
+        // O editor nasce com o estilo que está gravado nas preferências — a cor, a
+        // espessura e a fonte são as mesmas da barra, e persistem entre sessões.
+        _editor = new AnnotationEditor(_history)
+        {
+            StrokeColor = settings.PenColor,
+            StrokeThickness = settings.PenThickness,
+            FontFamilyName = settings.FontFamily,
+            FontSizeDip = settings.FontSize
+        };
+
+        _editor.Committed += OnAnnotationCommitted;
+        _editor.CropRequested += OnCropRequested;
 
         StartScenarioCommand = new RelayCommand(StartScenario);
         OpenNodeCommand = new RelayCommand(
@@ -98,6 +119,10 @@ public sealed class LiteFlowViewModel : ViewModelBase
             () => _ = ExportAsync(),
             () => _session is not null && Steps.Count > 0 && !IsExporting);
 
+        PreviewCommand = new RelayCommand(
+            () => _ = PreviewAsync(),
+            () => _session is not null && Steps.Count > 0 && !IsExporting);
+
         OpenScenarioFileCommand = new RelayCommand(OpenScenarioFile);
         OpenFolderCommand = new RelayCommand(OpenScenarioFolder, () => _session is not null);
         ToggleAutoSaveCommand = new RelayCommand(() => AutoSaveEnabled = !AutoSaveEnabled);
@@ -119,6 +144,22 @@ public sealed class LiteFlowViewModel : ViewModelBase
         {
             if (parameter is string hex) PenColor = hex;
         });
+
+        // O CommandParameter dos botões da barra é a string do nome da ferramenta:
+        // é o que o XAML sabe escrever sem precisar de um conversor por botão.
+        SelectToolCommand = new RelayCommand(parameter =>
+        {
+            if (parameter is EditorTool tool) ActiveTool = tool;
+            else if (parameter is string name && Enum.TryParse<EditorTool>(name, true, out var parsed)) ActiveTool = parsed;
+        });
+
+        // Desfazer e refazer são do cenário, não do editor: a mesma pilha cobre o
+        // traço, o corte e a exclusão de evidência.
+        UndoCommand = new RelayCommand(
+            () => _history.Undo(SelectedStepId), () => _session is not null && _history.CanUndo);
+        RedoCommand = new RelayCommand(
+            () => _history.Redo(SelectedStepId), () => _session is not null && _history.CanRedo);
+        DeleteAnnotationCommand = new RelayCommand(() => _editor.DeleteSelected(), () => _editor.HasSelection);
 
         RefreshWorkspace();
         PublishSessionState();
@@ -149,6 +190,7 @@ public sealed class LiteFlowViewModel : ViewModelBase
     public ICommand ImportTemplateCommand { get; }
     public ICommand RemoveTemplateCommand { get; }
     public ICommand ExportCommand { get; }
+    public ICommand PreviewCommand { get; }
     public ICommand OpenScenarioFileCommand { get; }
     public ICommand OpenFolderCommand { get; }
     public ICommand ToggleAutoSaveCommand { get; }
@@ -157,6 +199,33 @@ public sealed class LiteFlowViewModel : ViewModelBase
     public ICommand SetFontFamilyCommand { get; }
     public ICommand SetFontSizeCommand { get; }
     public ICommand SetPenColorCommand { get; }
+    public ICommand SelectToolCommand { get; }
+    public ICommand UndoCommand { get; }
+    public ICommand RedoCommand { get; }
+    public ICommand DeleteAnnotationCommand { get; }
+
+    // ------------------------------------------------------- editor de anotação
+
+    /// <summary>
+    /// O editor de anotação da evidência selecionada. A superfície de desenho se
+    /// liga nele; esta propriedade não troca de objeto, só de evidência — ver
+    /// <see cref="SelectedStep"/>.
+    /// </summary>
+    public AnnotationEditor Editor => _editor;
+
+    /// <summary>
+    /// A ferramenta ativa da barra. Serve ao editor e também à barra, que marca com
+    /// a cor de destaque o botão correspondente.
+    /// </summary>
+    public EditorTool ActiveTool
+    {
+        get => _activeTool;
+        set
+        {
+            if (!SetProperty(ref _activeTool, value)) return;
+            _editor.Tool = value;
+        }
+    }
 
     // --------------------------------------------- barra de ferramentas
 
@@ -207,6 +276,12 @@ public sealed class LiteFlowViewModel : ViewModelBase
             _settings.PenColor = value;
             _settingsStore.Save(_settings);
 
+            // Trocar a cor com uma anotação selecionada recolore aquela anotação,
+            // em vez de valer só para a próxima — é o que se espera de um editor, e
+            // é por isso que a seta serve para corrigir o traço de ontem.
+            _editor.StrokeColor = value;
+            _editor.ApplyStyleToSelected();
+
             OnPropertyChanged();
             OnPropertyChanged(nameof(PenColorBrush));
         }
@@ -244,6 +319,10 @@ public sealed class LiteFlowViewModel : ViewModelBase
 
             _settings.PenThickness = clamped;
             _settingsStore.Save(_settings);
+
+            _editor.StrokeThickness = clamped;
+            _editor.ApplyStyleToSelected();
+
             OnPropertyChanged();
         }
     }
@@ -258,6 +337,9 @@ public sealed class LiteFlowViewModel : ViewModelBase
 
             _settings.FontFamily = value;
             _settingsStore.Save(_settings);
+
+            _editor.FontFamilyName = value;
+            _editor.ApplyStyleToSelected();
 
             OnPropertyChanged();
             OnPropertyChanged(nameof(FontSummary));
@@ -275,6 +357,9 @@ public sealed class LiteFlowViewModel : ViewModelBase
 
             _settings.FontSize = clamped;
             _settingsStore.Save(_settings);
+
+            _editor.FontSizeDip = clamped;
+            _editor.ApplyStyleToSelected();
 
             OnPropertyChanged();
             OnPropertyChanged(nameof(FontSummary));
@@ -312,6 +397,14 @@ public sealed class LiteFlowViewModel : ViewModelBase
             if (!SetProperty(ref _selectedStep, value)) return;
 
             CurrentImage = value is null ? null : EvidenceCache.LoadFull(value.Step.CachePath);
+
+            // O editor passa a trabalhar nesta evidência. O histórico não é zerado:
+            // ele é do cenário inteiro, compartilhado com a linha do tempo.
+            _editor.Attach(
+                value?.Step,
+                CurrentImage?.PixelWidth ?? 0,
+                CurrentImage?.PixelHeight ?? 0);
+
             RaiseSelectedStepProperties();
         }
     }
@@ -375,6 +468,8 @@ public sealed class LiteFlowViewModel : ViewModelBase
 
             _selectedStep.Step.Note = value ?? "";
             _selectedStep.RefreshCaption();
+            _history.StepEdited(_selectedStep.Step);
+
             OnPropertyChanged();
             MarkDirty();
         }
@@ -389,6 +484,8 @@ public sealed class LiteFlowViewModel : ViewModelBase
             if (_selectedStep is null || _selectedStep.Step.TextBelowImage == value) return;
 
             _selectedStep.Step.TextBelowImage = value;
+            _history.StepEdited(_selectedStep.Step);
+
             OnPropertyChanged();
             MarkDirty();
         }
@@ -407,6 +504,8 @@ public sealed class LiteFlowViewModel : ViewModelBase
 
             _selectedStep.Step.IsEvidenceOnly = value;
             _selectedStep.RefreshEvidenceOnly();
+            _history.StepEdited(_selectedStep.Step);
+
             OnPropertyChanged();
             Reindex();
             MarkDirty();
@@ -591,13 +690,39 @@ public sealed class LiteFlowViewModel : ViewModelBase
     public string LabelColor => _strings.GetString("Toolbar.Color");
     public string LabelThickness => _strings.GetString("Toolbar.Thickness");
     public string LabelThicknessShort => _strings.GetString("Toolbar.Thickness.Short");
-    public string LabelEditorComing => _strings.GetString("Toolbar.EditorComing");
+
+    // As três ferramentas cujo gesto não é óbvio pelo nome. Caneta, linha, seta,
+    // forma e marcador se explicam ao serem usadas; estas três não.
+    public string LabelToolSelectHint => _strings.GetString("Toolbar.Tool.Select.Hint");
+    public string LabelToolCropHint => _strings.GetString("Toolbar.Tool.Crop.Hint");
+    public string LabelToolTextHint => _strings.GetString("Toolbar.Tool.Text.Hint");
 
     public string LabelFooterCopy => _strings.GetString("Footer.Copy");
     public string LabelFooterOpenFolder => _strings.GetString("Footer.OpenFolder");
 
     /// <summary>O ícone de pasta do footer. Reaproveita o da árvore do Workspace.</summary>
     public Geometry FolderIcon => Icons.WorkspaceIcons.Cycle;
+
+    // ------------------------------------------------------------------ docas
+
+    /// <summary>
+    /// O arranjo das docas gravado nas preferências. A tela monta a partir dele e
+    /// devolve o novo por <see cref="SaveDockLayout"/> a cada mudança.
+    ///
+    /// <b>O ViewModel só guarda e grava.</b> Quem sabe o que é uma borda, uma aba
+    /// ou um divisor é o <c>DockContainer</c>, na View — arranjo de tela não é
+    /// estado de cenário.
+    /// </summary>
+    public DockLayout DockLayout => _settings.Docking;
+
+    /// <summary>Grava o arranjo. Chamado pela tela quando um painel muda de borda ou de tamanho.</summary>
+    public void SaveDockLayout(DockLayout layout)
+    {
+        if (layout is null) return;
+
+        _settings.Docking = layout;
+        _settingsStore.Save(_settings);
+    }
 
     public string LabelPanelHistory => _strings.GetString("Panels.History");
     public string LabelPanelProperties => _strings.GetString("Panels.Properties");
@@ -606,7 +731,6 @@ public sealed class LiteFlowViewModel : ViewModelBase
     public string LabelAddBlank => _strings.GetString("Steps.Blank");
     public string LabelSavePrefixDefault => _strings.GetString("Properties.SavePrefixDefault");
     public string LabelScenarioIdReadOnly => _strings.GetString("Properties.Id.ReadOnly");
-    public string LabelPreviewComing => _strings.GetString("Export.PreviewComing");
 
     /// <summary>
     /// O prefixo atual é o padrão dos próximos cenários. Mesmo padrão do template:
@@ -700,6 +824,11 @@ public sealed class LiteFlowViewModel : ViewModelBase
 
         _session.Document.Steps.Add(step);
 
+        // Acrescentar evidência não é desfazível, por decisão — mas os retratos já
+        // empilhados foram tirados antes de ela existir, e devolver um deles a
+        // tiraria da lista. Ver ScenarioHistory.StepAdded.
+        _history.StepAdded(step);
+
         var stepViewModel = new EvidenceStepViewModel(step, EvidenceCache.LoadThumbnail(step.CachePath));
         Steps.Add(stepViewModel);
 
@@ -735,8 +864,12 @@ public sealed class LiteFlowViewModel : ViewModelBase
     }
 
     /// <summary>
-    /// Remove uma evidência da linha do tempo. Pede confirmação porque não há
-    /// desfazer de projeto nesta versão — o print sai e não volta.
+    /// Remove uma evidência da linha do tempo. <b>Entra no histórico</b>: o Ctrl+Z
+    /// devolve o print no mesmo lugar, enquanto o cenário estiver aberto.
+    ///
+    /// Funciona porque o PNG não é apagado junto — ele fica no cache de sessão até
+    /// a troca de cenário, e desfazer só devolve o objeto que o apontava. A
+    /// confirmação continua aí porque, fechado o cenário, a exclusão é definitiva.
     /// </summary>
     private void DeleteStep(EvidenceStepViewModel? step)
     {
@@ -750,6 +883,10 @@ public sealed class LiteFlowViewModel : ViewModelBase
 
         if (answer != MessageBoxResult.Yes) return;
 
+        // O retrato é tirado antes da remoção, e guarda o id da evidência excluída:
+        // desfazer traz ela de volta já selecionada, que é o que se quer ver.
+        _history.Begin(step.Step.StepId);
+
         var index = Steps.IndexOf(step);
 
         Steps.Remove(step);
@@ -761,7 +898,365 @@ public sealed class LiteFlowViewModel : ViewModelBase
         Reindex();
         SelectedStep = Steps.Count == 0 ? null : Steps[Math.Min(index, Steps.Count - 1)];
         MarkDirty();
+
+        CommandManager.InvalidateRequerySuggested();
     }
+
+    /// <summary>
+    /// Move uma evidência na linha do tempo. É o fim do arrasto que começa no
+    /// painel de histórico — ver o code-behind do <c>HistoryPanel</c>.
+    ///
+    /// <b>Entra no histórico</b>, como a exclusão: Ctrl+Z devolve a ordem anterior.
+    /// Sai de graça, porque o retrato já é da lista de passos inteira — reordenar é
+    /// a mesma lista com os mesmos objetos noutra ordem.
+    ///
+    /// <b>A numeração é recalculada</b>, não movida junto: o número da miniatura é
+    /// a posição no relatório, e as evidências marcadas como "só evidência" não
+    /// consomem número. Depois de mover, quem manda é o <see cref="Reindex"/>.
+    /// </summary>
+    /// <param name="targetIndex">
+    /// A posição onde a linha do indicador foi desenhada, contando a lista
+    /// <b>com o item ainda nela</b>. O ajuste de quem sai de trás do alvo é feito
+    /// aqui, que é onde se sabe de onde ele veio.
+    /// </param>
+    public void MoveStep(EvidenceStepViewModel? item, int targetIndex)
+    {
+        if (_session is null || item is null) return;
+
+        var from = Steps.IndexOf(item);
+        if (from < 0) return;
+
+        // Tirar o item de uma posição anterior ao alvo desloca o alvo um para cima.
+        var to = targetIndex > from ? targetIndex - 1 : targetIndex;
+        to = Math.Clamp(to, 0, Steps.Count - 1);
+
+        if (to == from) return;
+
+        _history.Begin(item.Step.StepId);
+
+        // A coleção da tela é movida; a do documento é refeita pelo mesmo caminho.
+        // Mover primeiro a da tela é seguro porque o índice de origem lido acima
+        // vale para as duas — elas estão na mesma ordem por construção.
+        Steps.Move(from, to);
+
+        _session.Document.Steps.RemoveAt(from);
+        _session.Document.Steps.Insert(to, item.Step);
+
+        // Quando o LiteJson existir, é aqui que sai o aviso de passos reordenados —
+        // o DTO ainda não está no Core (ver o doc de decisões, seção 9).
+
+        Reindex();
+
+        // Deixa na tela o print que acabou de ser movido: é o que você quer
+        // conferir depois de soltar.
+        SelectedStep = item;
+        MarkDirty();
+
+        CommandManager.InvalidateRequerySuggested();
+    }
+
+    // -------------------------------------------------------- editor de anotação
+
+    /// <summary>
+    /// Um gesto do editor terminou: a miniatura acompanha, o cenário fica sujo e os
+    /// botões de desfazer/refazer reavaliam a habilitação.
+    ///
+    /// <b>Só no fim do gesto</b>, e não a cada movimento do mouse — ver a separação
+    /// entre <c>Changed</c> e <c>Committed</c> no editor.
+    /// </summary>
+    private void OnAnnotationCommitted()
+    {
+        RefreshSelectedThumbnail();
+        MarkDirty();
+
+        // O RelayCommand se pendura no RequerySuggested, que o WPF dispara nas
+        // interações. Um desfazer por atalho de teclado não é uma delas, então aqui
+        // o pedido é explícito — senão o botão continuaria cinza depois do Ctrl+Z.
+        CommandManager.InvalidateRequerySuggested();
+    }
+
+    /// <summary>
+    /// Refaz a miniatura da evidência selecionada <b>com as anotações por cima</b>.
+    /// A linha do tempo mostrando o print cru enquanto a tela mostra a seta seria
+    /// duas versões da mesma evidência lado a lado.
+    ///
+    /// Custa uma superfície de 160 pixels, e é por isso que pode acontecer a cada
+    /// traço confirmado.
+    /// </summary>
+    private void RefreshSelectedThumbnail()
+    {
+        if (_selectedStep is not null) RefreshThumbnail(_selectedStep);
+    }
+
+    /// <summary>
+    /// A miniatura de uma evidência qualquer — não só a selecionada, porque o
+    /// desfazer pode mexer numa que não está na tela.
+    ///
+    /// A largura real do print é lida do cabeçalho do PNG, sem decodificar a
+    /// imagem: as coordenadas das anotações estão em pixels do print, e reduzi-las
+    /// para 160 pixels exige saber de quanto era.
+    /// </summary>
+    private static void RefreshThumbnail(EvidenceStepViewModel step)
+    {
+        var thumbnail = EvidenceCache.LoadThumbnail(step.Step.CachePath);
+        if (thumbnail is null)
+        {
+            step.Thumbnail = null;
+            return;
+        }
+
+        if (step.Step.Annotations.Count > 0
+            && EvidenceCache.TryReadPixelSize(step.Step.CachePath, out var width, out _)
+            && width > 0)
+        {
+            thumbnail = AnnotationCompositor.ComposeOver(
+                thumbnail,
+                step.Step.Annotations,
+                thumbnail.PixelWidth / (double)width);
+        }
+
+        step.Thumbnail = thumbnail;
+    }
+
+    /// <summary>
+    /// Corta a evidência selecionada. O editor já entregou o retângulo aparado e
+    /// inteiro, em pixels da imagem.
+    ///
+    /// <b>Grava uma versão nova no cache em vez de sobrescrever.</b> A imagem
+    /// anterior continua no disco, e é isso que faz o Ctrl+Z devolver o print
+    /// inteiro — sem o editor ter que guardar bitmap na memória, que é exatamente o
+    /// que o desfazer do LiteShot 1.x fazia e custava sessenta megabytes por nível.
+    /// </summary>
+    private void OnCropRequested(Rect rect)
+    {
+        var step = _selectedStep;
+        var source = CurrentImage;
+
+        if (step is null || source is null)
+        {
+            _editor.AbortCrop();
+            return;
+        }
+
+        try
+        {
+            var cropped = ImageCropper.Crop(source, rect);
+            var png = AnnotationCompositor.EncodePng(cropped);
+            var path = _cache.StoreVersion(step.Step.StepId, png, "crop");
+
+            step.Step.CachePath = path;
+            CurrentImage = EvidenceCache.LoadFull(path);
+
+            _editor.CompleteCrop(rect, cropped.PixelWidth, cropped.PixelHeight);
+        }
+        catch (Exception ex)
+        {
+            // Disco cheio, imagem corrompida: o corte não acontece e o editor
+            // devolve o retrato que havia empilhado. A evidência fica como estava.
+            _editor.AbortCrop();
+
+            StatusMessage = _strings.GetString("Status.CropFailed", ex.Message);
+            _context.Notifications.Show(StatusMessage, NotificationKind.Error);
+        }
+    }
+
+    // ----------------------------------------------------------- histórico
+
+    /// <summary>O id da evidência na tela, que é o que o histórico guarda junto do retrato.</summary>
+    private string SelectedStepId => _selectedStep?.Step.StepId ?? "";
+
+    /// <summary>
+    /// Devolve um retrato do histórico para a tela: desfazer, refazer, ou o
+    /// abandono de um gesto.
+    ///
+    /// <b>Reconcilia em vez de reconstruir.</b> A lista de evidências não é
+    /// recriada: os <see cref="EvidenceStep"/> que sobreviveram recebem os campos
+    /// de volta <i>no mesmo objeto</i>, e os ViewModels deles continuam os mesmos.
+    /// Reconstruir tudo custaria quarenta leituras de disco para refazer
+    /// miniaturas — a cada clique que não virou nada, porque o abandono de gesto
+    /// passa por aqui também. Reconciliando, o caso comum não lê disco nenhum.
+    ///
+    /// É também o que preserva a rolagem e a seleção da linha do tempo, que um
+    /// <c>Clear()</c> seguido de <c>Add()</c> jogaria fora.
+    /// </summary>
+    private void ApplySnapshot(ScenarioSnapshot snapshot)
+    {
+        if (_session is null) return;
+
+        var document = _session.Document;
+
+        var liveSteps = new Dictionary<string, EvidenceStep>(StringComparer.Ordinal);
+        foreach (var step in document.Steps) liveSteps[step.StepId] = step;
+
+        var liveViewModels = new Dictionary<string, EvidenceStepViewModel>(StringComparer.Ordinal);
+        foreach (var item in Steps) liveViewModels[item.Step.StepId] = item;
+
+        var order = new List<EvidenceStepViewModel>(snapshot.Steps.Count);
+        var stale = new List<EvidenceStepViewModel>();
+        var changed = snapshot.Steps.Count != document.Steps.Count;
+
+        // A ordem anterior, para saber se o que mudou foi só ela: desfazer uma
+        // reordenação não troca campo nenhum de passo nenhum, e sem esta lista o
+        // cenário não seria marcado como sujo e a nova ordem não seria salva.
+        var previousOrder = new List<string>(document.Steps.Count);
+        foreach (var step in document.Steps) previousOrder.Add(step.StepId);
+
+        document.Steps.Clear();
+
+        for (var i = 0; i < snapshot.Steps.Count; i++)
+        {
+            var saved = snapshot.Steps[i];
+
+            if (liveSteps.TryGetValue(saved.StepId, out var live)
+                && liveViewModels.TryGetValue(saved.StepId, out var viewModel))
+            {
+                if (NeedsRedraw(live, saved))
+                {
+                    stale.Add(viewModel);
+                    changed = true;
+                }
+                else if (!Matches(live, saved))
+                {
+                    changed = true;
+                }
+
+                CopyInto(saved, live);
+                document.Steps.Add(live);
+                order.Add(viewModel);
+
+                viewModel.RefreshCaption();
+                viewModel.RefreshEvidenceOnly();
+                continue;
+            }
+
+            // Evidência que tinha sido excluída: volta como objeto novo, apontando
+            // para o PNG que continuou no cache.
+            var restored = saved.Clone();
+            document.Steps.Add(restored);
+
+            var created = new EvidenceStepViewModel(restored, null);
+            order.Add(created);
+            stale.Add(created);
+            changed = true;
+        }
+
+        if (!changed) changed = !SameOrder(previousOrder, document.Steps);
+
+        SyncSteps(order);
+        Reindex();
+
+        foreach (var item in stale) RefreshThumbnail(item);
+
+        var target = FindStep(snapshot.SelectedStepId) ?? (Steps.Count > 0 ? Steps[0] : null);
+
+        if (ReferenceEquals(target, _selectedStep))
+        {
+            // Mesma evidência na tela — mas a imagem dela pode ter mudado, que é o
+            // caso de desfazer um corte. E as anotações viraram clones novos, então
+            // a seleção do editor apontaria para objetos mortos.
+            CurrentImage = target is null ? null : EvidenceCache.LoadFull(target.Step.CachePath);
+
+            _editor.Attach(
+                target?.Step,
+                CurrentImage?.PixelWidth ?? 0,
+                CurrentImage?.PixelHeight ?? 0);
+        }
+        else
+        {
+            SelectedStep = target;
+        }
+
+        RaiseSelectedStepProperties();
+
+        if (changed) MarkDirty();
+
+        CommandManager.InvalidateRequerySuggested();
+    }
+
+    /// <summary>A lista continua na mesma ordem? Só é chamada com as duas do mesmo tamanho.</summary>
+    private static bool SameOrder(List<string> previous, List<EvidenceStep> current)
+    {
+        if (previous.Count != current.Count) return false;
+
+        for (var i = 0; i < current.Count; i++)
+        {
+            if (!string.Equals(previous[i], current[i].StepId, StringComparison.Ordinal)) return false;
+        }
+
+        return true;
+    }
+
+    private EvidenceStepViewModel? FindStep(string stepId)
+    {
+        foreach (var item in Steps)
+        {
+            if (string.Equals(item.Step.StepId, stepId, StringComparison.Ordinal)) return item;
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Põe a coleção na ordem do retrato mexendo o mínimo: remove o que saiu, move
+    /// o que trocou de lugar, insere o que voltou. Um <c>Clear()</c> seguido de
+    /// <c>Add()</c> daria no mesmo conteúdo e custaria a rolagem e a seleção.
+    /// </summary>
+    private void SyncSteps(List<EvidenceStepViewModel> order)
+    {
+        for (var i = Steps.Count - 1; i >= 0; i--)
+        {
+            if (!order.Contains(Steps[i])) Steps.RemoveAt(i);
+        }
+
+        for (var i = 0; i < order.Count; i++)
+        {
+            if (i < Steps.Count && ReferenceEquals(Steps[i], order[i])) continue;
+
+            var current = Steps.IndexOf(order[i]);
+
+            if (current >= 0) Steps.Move(current, i);
+            else Steps.Insert(i, order[i]);
+        }
+    }
+
+    /// <summary>Copia o retrato de volta para o objeto vivo, preservando a identidade dele.</summary>
+    private static void CopyInto(EvidenceStep source, EvidenceStep target)
+    {
+        target.Note = source.Note;
+        target.TextBelowImage = source.TextBelowImage;
+        target.IsEvidenceOnly = source.IsEvidenceOnly;
+        target.CachePath = source.CachePath;
+
+        target.Annotations.Clear();
+        foreach (var annotation in source.Annotations)
+            target.Annotations.Add(annotation.Clone());
+    }
+
+    /// <summary>
+    /// A miniatura precisa ser refeita? Só quando a imagem ou o desenho mudaram —
+    /// nota e marcas não aparecem nela.
+    /// </summary>
+    private static bool NeedsRedraw(EvidenceStep live, EvidenceStep saved)
+    {
+        if (!string.Equals(live.CachePath, saved.CachePath, StringComparison.OrdinalIgnoreCase)) return true;
+        if (live.Annotations.Count != saved.Annotations.Count) return true;
+
+        for (var i = 0; i < live.Annotations.Count; i++)
+        {
+            if (!live.Annotations[i].Matches(saved.Annotations[i])) return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// O passo está exatamente como no retrato? Serve para não sujar o cenário num
+    /// clique que não virou alteração nenhuma.
+    /// </summary>
+    private static bool Matches(EvidenceStep live, EvidenceStep saved) =>
+        string.Equals(live.Note, saved.Note, StringComparison.Ordinal)
+        && live.TextBelowImage == saved.TextBelowImage
+        && live.IsEvidenceOnly == saved.IsEvidenceOnly;
 
     // ------------------------------------------------------------- workspace
 
@@ -1072,6 +1567,10 @@ public sealed class LiteFlowViewModel : ViewModelBase
         SelectedStep = null;
         _cache.Clear();
 
+        // O cache acabou de ser esvaziado: os retratos do histórico apontariam para
+        // PNGs que não existem mais. Recomeçar não é desfazível, por decisão.
+        _history.Attach(_session.Document);
+
         MarkDirty();
         StatusMessage = _strings.GetString("Status.Restarted");
     }
@@ -1085,6 +1584,7 @@ public sealed class LiteFlowViewModel : ViewModelBase
         Steps.Clear();
         SelectedStep = null;
         _cache.Clear();
+        _history.Attach(null);
 
         RaiseScenarioProperties();
         PublishSessionState();
@@ -1193,6 +1693,7 @@ public sealed class LiteFlowViewModel : ViewModelBase
     {
         _autoSave.Reset();
         _session = session;
+        _history.Attach(session.Document);
 
         Steps.Clear();
         foreach (var step in session.Document.Steps)
@@ -1260,6 +1761,56 @@ public sealed class LiteFlowViewModel : ViewModelBase
     // ---------------------------------------------------------------- exportação
 
     /// <summary>
+    /// Abre a pré-visualização: monta o relatório num PDF temporário e mostra no
+    /// visualizador do Edge, dentro de uma janela própria. Nada é gravado na pasta
+    /// do cenário — quem grava continua sendo o Exportar.
+    ///
+    /// <b>As caixas DOCX e PDF não entram na conta aqui.</b> Elas dizem o que a
+    /// <i>exportação</i> vai gerar; a pré-visualização é sempre PDF, porque é o
+    /// único formato que dá para mostrar paginado dentro da janela — e é
+    /// justamente a paginação que se quer conferir.
+    /// </summary>
+    private async Task PreviewAsync()
+    {
+        if (_session is null || Steps.Count == 0) return;
+
+        // O relatório sai do que está gravado, igual à exportação: sem isto, você
+        // conferiria um PDF sem a nota que acabou de digitar.
+        await _autoSave.FlushAsync();
+
+        var flattened = new List<string>();
+
+        try
+        {
+            var request = new PreviewRequest(
+                BuildScenarioLabel(_session.Document.FilePrefix, _session.ScenarioId, ""),
+                _session.Document.Clone(),
+                await BuildExportItemsAsync(flattened),
+                ResolveTemplatePath());
+
+            var previewViewModel = new ReportPreviewViewModel(_strings, request);
+            var window = new ReportPreviewWindow
+            {
+                DataContext = previewViewModel,
+                Owner = Application.Current?.MainWindow
+            };
+
+            // true significa que o usuário clicou em Exportar dentro da janela: ele
+            // conferiu e quer o arquivo, sem ter que fechar e procurar o botão de novo.
+            if (window.ShowDialog() != true) return;
+        }
+        finally
+        {
+            foreach (var path in flattened) EvidenceCache.TryDelete(path);
+        }
+
+        // Fora do finally de propósito: a exportação monta as suas próprias
+        // evidências achatadas, e segurar as da pré-visualização até lá só manteria
+        // arquivos no disco sem motivo.
+        await ExportAsync();
+    }
+
+    /// <summary>
     /// Gera o relatório <b>na própria pasta do cenário</b>, ao lado do
     /// <c>.lflow</c>. Não há diálogo de pasta: o cenário já sabe onde mora, e
     /// espalhar o entregável longe da evidência é como se perde relatório.
@@ -1278,10 +1829,6 @@ public sealed class LiteFlowViewModel : ViewModelBase
         // que ainda estava só na tela.
         await _autoSave.FlushAsync();
 
-        var items = Steps
-            .Select(step => new ExportEvidence(step.Step.CachePath, step.Step.Note, step.Step.TextBelowImage))
-            .ToList();
-
         var tags = ExportService.BuildTags(_session.Document);
         var template = ResolveTemplatePath();
         var layout = _session.Document.ReportLayout;
@@ -1295,11 +1842,15 @@ public sealed class LiteFlowViewModel : ViewModelBase
         var wantWord = ExportWord;
         var wantPdf = ExportPdf;
 
+        var flattened = new List<string>();
+
         IsExporting = true;
         StatusMessage = _strings.GetString("Status.Exporting");
 
         try
         {
+            var items = await BuildExportItemsAsync(flattened);
+
             await Task.Run(() =>
             {
                 if (wantWord && wantPdf)
@@ -1332,8 +1883,74 @@ public sealed class LiteFlowViewModel : ViewModelBase
         }
         finally
         {
+            foreach (var path in flattened) EvidenceCache.TryDelete(path);
             IsExporting = false;
         }
+    }
+
+    /// <summary>
+    /// As evidências como o motor de exportação precisa delas — e é aqui que a
+    /// anotação vira pixel.
+    ///
+    /// <b>O motor de exportação não sabe o que é anotação, e continua assim.</b>
+    /// Ele recebe um caminho de PNG, como sempre recebeu; quem tem anotação ganha um
+    /// PNG achatado num arquivo temporário do cache, apagado quando o relatório
+    /// termina. A alternativa — ensinar o <c>WordDocumentEngine</c> a compor — teria
+    /// posto a rasterização dentro do <c>Task.Run</c> da exportação, numa thread de
+    /// pool, onde o <c>RenderTargetBitmap</c> não é terreno documentado.
+    ///
+    /// <b>Uma evidência por vez atravessa a memória</b>, que é a mesma propriedade
+    /// que o <c>ExportEvidence</c> protege ao passar caminho em vez de bytes: a
+    /// composição acontece na thread de interface e a codificação do PNG — a parte
+    /// demorada — em segundo plano, o que devolve a vez ao Dispatcher entre
+    /// evidências e mantém a tela respondendo.
+    /// </summary>
+    /// <param name="flattened">
+    /// Recebe os caminhos dos temporários gerados, para quem chamou apagá-los.
+    /// </param>
+    private async Task<IReadOnlyList<ExportEvidence>> BuildExportItemsAsync(List<string> flattened)
+    {
+        var items = new List<ExportEvidence>(Steps.Count);
+
+        foreach (var step in Steps)
+        {
+            var data = step.Step;
+
+            // O caminho da maioria das evidências: nada é alocado, nada é gravado.
+            if (data.Annotations.Count == 0)
+            {
+                items.Add(new ExportEvidence(data.CachePath, data.Note, data.TextBelowImage));
+                continue;
+            }
+
+            var image = EvidenceCache.LoadFull(data.CachePath);
+
+            if (image is null)
+            {
+                // O PNG do cache sumiu. Perder a anotação é ruim; derrubar a
+                // exportação inteira por causa de uma evidência é pior — e o motor
+                // já sabe lidar com um caminho que não existe.
+                items.Add(new ExportEvidence(data.CachePath, data.Note, data.TextBelowImage));
+                continue;
+            }
+
+            try
+            {
+                var composed = AnnotationCompositor.Compose(image, data.Annotations);
+                var png = await Task.Run(() => AnnotationCompositor.EncodePng(composed));
+                var path = _cache.StoreVersion(data.StepId, png, "flat");
+
+                flattened.Add(path);
+                items.Add(new ExportEvidence(path, data.Note, data.TextBelowImage));
+            }
+            catch (Exception)
+            {
+                // Mesma regra: sai o print sem anotação, e o relatório sai.
+                items.Add(new ExportEvidence(data.CachePath, data.Note, data.TextBelowImage));
+            }
+        }
+
+        return items;
     }
 
     /// <summary>

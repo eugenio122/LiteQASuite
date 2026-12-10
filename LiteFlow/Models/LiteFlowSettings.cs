@@ -1,4 +1,6 @@
-﻿namespace LiteFlow.Models;
+﻿using LiteFlow.Docking;
+
+namespace LiteFlow.Models;
 
 /// <summary>
 /// As preferências do LiteFlow — o que atravessa cenários, e não o que pertence a
@@ -61,6 +63,13 @@ public sealed class LiteFlowSettings
     public double FontSize { get; set; } = 14;
 
     /// <summary>
+    /// Em que borda cada painel está, o que está em frente em cada uma e a largura
+    /// delas. É arranjo de tela: atravessa cenários e vai no pen drive junto com o
+    /// resto da pasta <c>Data</c>.
+    /// </summary>
+    public DockLayout Docking { get; set; } = DockLayout.CreateDefault();
+
+    /// <summary>
     /// Corrige valores impossíveis vindos de um arquivo editado à mão ou de uma
     /// versão anterior. Nunca lança: um arquivo estranho vira o padrão, não uma
     /// tela que não abre.
@@ -73,6 +82,13 @@ public sealed class LiteFlowSettings
         if (string.IsNullOrWhiteSpace(FontFamily)) FontFamily = "Segoe UI";
         if (string.IsNullOrWhiteSpace(PenColor) || !PenColor.StartsWith('#')) PenColor = "#FF3FB950";
         if (!System.Enum.IsDefined(typeof(ReportLayout), DefaultLayout)) DefaultLayout = ReportLayout.Padrao;
+
+        Docking ??= DockLayout.CreateDefault();
+        Docking.Normalize();
+
+        // Um arranjo que ficou sem painel nenhum deixaria a tela só com o canvas, e
+        // sem como trazer os painéis de volta — não há menu para reabri-los.
+        if (Docking.Groups.Count == 0) Docking = DockLayout.CreateDefault();
 
         DefaultTemplatePath ??= "";
         DefaultExecutor ??= "";

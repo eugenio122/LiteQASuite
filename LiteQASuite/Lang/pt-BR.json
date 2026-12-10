@@ -91,7 +91,9 @@
     "Toolbar.Color": "Cor do traço",
     "Toolbar.Thickness": "Espessura do traço, de 1 a 20",
     "Toolbar.Thickness.Short": "Esp.",
-    "Toolbar.EditorComing": "As ferramentas de desenho chegam com o editor de anotação.",
+    "Toolbar.Tool.Select.Hint": "Clique numa anotação para selecionar, arraste para mover, pegue uma alça para redimensionar. Delete apaga. Ctrl+Z desfaz.",
+    "Toolbar.Tool.Crop.Hint": "Arraste sobre a imagem a área que deve ficar. O corte altera o print; Ctrl+Z devolve a imagem inteira enquanto o cenário estiver aberto.",
+    "Toolbar.Tool.Text.Hint": "Clique onde o texto começa e digite. Enter confirma, Esc cancela.",
     "Panels.History": "Histórico de capturas",
     "Panels.Properties": "Propriedades",
     "Panels.Workspace": "Workspace",
@@ -134,7 +136,11 @@
     "Export.Hint": "O arquivo é gerado na pasta do cenário, ao lado do .lflow.",
     "Export.Run": "Exportar",
     "Export.Preview": "Pré-visualizar",
-    "Export.PreviewComing": "A pré-visualização chega na fatia do WebView2.",
+    "Preview.Title": "Pré-visualização — {0}",
+    "Preview.Generating": "Gerando o relatório…",
+    "Preview.Close": "Fechar",
+    "Preview.OpenDocx": "Abrir o .docx no Word",
+    "Preview.Failed": "Não foi possível montar a pré-visualização: {0}",
     "Export.PickFormat": "Escolha ao menos um formato: DOCX ou PDF.",
     "Scenario.Title": "Iniciar cenário",
     "Scenario.Squad": "Squad / projeto:",
@@ -178,6 +184,7 @@
     "Status.OpenExternalFailed": "Não foi possível abrir: {0}",
     "Status.OutsideWorkspace": "Este .lflow está fora do Workspace. O squad e o ciclo vêm do caminho, então só cenários dentro da raiz do Workspace abrem.",
     "Status.NotAScenario": "Este arquivo não está na estrutura squad / ciclo / ID do Workspace.",
-    "Status.NoImageInClipboard": "Não há imagem na área de transferência."
+    "Status.NoImageInClipboard": "Não há imagem na área de transferência.",
+    "Status.CropFailed": "Não foi possível cortar a imagem: {0}"
   }
 }

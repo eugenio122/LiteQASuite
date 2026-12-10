@@ -1,7 +1,7 @@
 ﻿<UserControl x:Class="LiteFlow.Views.LiteFlowView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:panels="clr-namespace:LiteFlow.Views.Panels"
+             xmlns:docking="clr-namespace:LiteFlow.Docking"
              Background="{DynamicResource Brush.Background}"
              Foreground="{DynamicResource Brush.Foreground}">
 
@@ -12,6 +12,25 @@
              do painel de histórico. -->
         <KeyBinding Modifiers="Control" Key="S" Command="{Binding SaveCommand}"/>
     </UserControl.InputBindings>
+
+    <!--
+        Desfazer e refazer valem na tela inteira, e não só sobre a imagem.
+
+        São CommandBinding, e não KeyBinding, de propósito: ApplicationCommands.Undo
+        já nasce amarrado ao Ctrl+Z, e o TextBox trata o comando quando tem o foco —
+        então o atalho **cede sozinho** para o campo em que você está digitando e só
+        chega aqui quando ninguém mais o quis. Um KeyBinding de Ctrl+Z roubaria o
+        desfazer de cada caixa de texto da tela, que é exatamente o remendo de
+        conferir o foco na mão que o 1.x carregava.
+    -->
+    <UserControl.CommandBindings>
+        <CommandBinding Command="ApplicationCommands.Undo"
+                        Executed="OnUndoExecuted"
+                        CanExecute="OnUndoCanExecute"/>
+        <CommandBinding Command="ApplicationCommands.Redo"
+                        Executed="OnRedoExecuted"
+                        CanExecute="OnRedoCanExecute"/>
+    </UserControl.CommandBindings>
 
     <UserControl.Resources>
         <ResourceDictionary>
@@ -96,31 +115,57 @@
 
                     <Border Style="{StaticResource ToolbarDivider}"/>
 
-                    <!-- Desfazer / Refazer e as oito ferramentas: chegam com o editor
-                         de anotação. Nascem aqui para a barra já ter a forma final. -->
-                    <Button Content="↶" ToolTip="{Binding LabelUndo}" IsEnabled="False"
+                    <!-- Desfazer / Refazer. O histórico é da evidência selecionada:
+                         trocar de print zera os dois, e o motivo está documentado no
+                         AnnotationEditor. -->
+                    <Button Content="↶" ToolTip="{Binding LabelUndo}"
+                            Command="{Binding UndoCommand}"
                             Padding="8,3" Margin="1,0" FontSize="15"/>
-                    <Button Content="↷" ToolTip="{Binding LabelRedo}" IsEnabled="False"
+                    <Button Content="↷" ToolTip="{Binding LabelRedo}"
+                            Command="{Binding RedoCommand}"
                             Padding="8,3" Margin="1,0" FontSize="15"/>
 
                     <Border Style="{StaticResource ToolbarDivider}"/>
 
-                    <Button Content="{Binding LabelToolSelect}" IsEnabled="False"
-                            ToolTip="{Binding LabelEditorComing}" Padding="8,3" Margin="1,0"/>
-                    <Button Content="{Binding LabelToolCrop}" IsEnabled="False"
-                            ToolTip="{Binding LabelEditorComing}" Padding="8,3" Margin="1,0"/>
-                    <Button Content="{Binding LabelToolPen}" IsEnabled="False"
-                            ToolTip="{Binding LabelEditorComing}" Padding="8,3" Margin="1,0"/>
-                    <Button Content="{Binding LabelToolLine}" IsEnabled="False"
-                            ToolTip="{Binding LabelEditorComing}" Padding="8,3" Margin="1,0"/>
-                    <Button Content="{Binding LabelToolArrow}" IsEnabled="False"
-                            ToolTip="{Binding LabelEditorComing}" Padding="8,3" Margin="1,0"/>
-                    <Button Content="{Binding LabelToolShape}" IsEnabled="False"
-                            ToolTip="{Binding LabelEditorComing}" Padding="8,3" Margin="1,0"/>
-                    <Button Content="{Binding LabelToolHighlight}" IsEnabled="False"
-                            ToolTip="{Binding LabelEditorComing}" Padding="8,3" Margin="1,0"/>
-                    <Button Content="{Binding LabelToolText}" IsEnabled="False"
-                            ToolTip="{Binding LabelEditorComing}" Padding="8,3" Margin="1,0"/>
+                    <!-- As oito ferramentas. O Tag é o nome da ferramenta: ele serve
+                         ao estilo, que destaca a ativa, e ao CommandParameter, que a
+                         escolhe. Habilitadas só com evidência na tela — não há o que
+                         anotar sem print. -->
+                    <Button Content="{Binding LabelToolSelect}" Tag="Select"
+                            Style="{StaticResource ToolButton}"
+                            Command="{Binding SelectToolCommand}" CommandParameter="Select"
+                            IsEnabled="{Binding HasSelectedStep}"
+                            ToolTip="{Binding LabelToolSelectHint}"/>
+                    <Button Content="{Binding LabelToolCrop}" Tag="Crop"
+                            Style="{StaticResource ToolButton}"
+                            Command="{Binding SelectToolCommand}" CommandParameter="Crop"
+                            IsEnabled="{Binding HasSelectedStep}"
+                            ToolTip="{Binding LabelToolCropHint}"/>
+                    <Button Content="{Binding LabelToolPen}" Tag="Pen"
+                            Style="{StaticResource ToolButton}"
+                            Command="{Binding SelectToolCommand}" CommandParameter="Pen"
+                            IsEnabled="{Binding HasSelectedStep}"/>
+                    <Button Content="{Binding LabelToolLine}" Tag="Line"
+                            Style="{StaticResource ToolButton}"
+                            Command="{Binding SelectToolCommand}" CommandParameter="Line"
+                            IsEnabled="{Binding HasSelectedStep}"/>
+                    <Button Content="{Binding LabelToolArrow}" Tag="Arrow"
+                            Style="{StaticResource ToolButton}"
+                            Command="{Binding SelectToolCommand}" CommandParameter="Arrow"
+                            IsEnabled="{Binding HasSelectedStep}"/>
+                    <Button Content="{Binding LabelToolShape}" Tag="Shape"
+                            Style="{StaticResource ToolButton}"
+                            Command="{Binding SelectToolCommand}" CommandParameter="Shape"
+                            IsEnabled="{Binding HasSelectedStep}"/>
+                    <Button Content="{Binding LabelToolHighlight}" Tag="Highlight"
+                            Style="{StaticResource ToolButton}"
+                            Command="{Binding SelectToolCommand}" CommandParameter="Highlight"
+                            IsEnabled="{Binding HasSelectedStep}"/>
+                    <Button Content="{Binding LabelToolText}" Tag="Text"
+                            Style="{StaticResource ToolButton}"
+                            Command="{Binding SelectToolCommand}" CommandParameter="Text"
+                            IsEnabled="{Binding HasSelectedStep}"
+                            ToolTip="{Binding LabelToolTextHint}"/>
 
                     <Border Style="{StaticResource ToolbarDivider}"/>
 
@@ -153,7 +198,9 @@
                     <Border Style="{StaticResource ToolbarDivider}"/>
 
                     <!-- Cor: swatch que abre a paleta de doze cores (o WPF não traz
-                         seletor de cor, e o diálogo do Windows não cabe aqui). -->
+                         seletor de cor, e o diálogo do Windows não cabe aqui).
+                         Com uma anotação selecionada, escolher a cor recolore aquela
+                         anotação — não vale só para a próxima. -->
                     <ToggleButton x:Name="ColorToggle"
                                   Padding="4"
                                   VerticalAlignment="Center"
@@ -183,12 +230,22 @@
                                 </ItemsControl.ItemsPanel>
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <Button Width="28" Height="22"
-                                                Margin="2" Padding="0"
+                                        <!-- O quadradinho precisa de tamanho próprio.
+                                             O ContentPresenter do Button da casca é
+                                             Center/Center fixo, não TemplateBinding: um
+                                             Border sem filho e sem medida é medido em 0x0
+                                             e some, que era o motivo de a paleta aparecer
+                                             vazia. A borda fina faz o preto e o branco se
+                                             destacarem do fundo do popup. -->
+                                        <Button Margin="2" Padding="2"
                                                 Click="OnPenColorPicked"
                                                 Command="{Binding DataContext.SetPenColorCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                                 CommandParameter="{Binding}">
-                                            <Border Background="{Binding}" CornerRadius="2" Margin="2"/>
+                                            <Border Width="24" Height="16"
+                                                    CornerRadius="2"
+                                                    Background="{Binding Converter={StaticResource ColorHex}}"
+                                                    BorderBrush="{DynamicResource Brush.Border}"
+                                                    BorderThickness="1"/>
                                         </Button>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
@@ -275,51 +332,10 @@
         </Border>
 
         <!-- ============================== CORPO ===============================
-             Três colunas fixas por enquanto. As docas substituem este Grid pelo
-             container genérico, e os três painéis entram nele como estão — é por
-             isso que eles já são UserControls separados.
+             O container de docas: a superfície de desenho fixa no centro, e os
+             três painéis nas bordas. Quem monta é o code-behind — qual painel vai
+             para qual borda sai do arquivo de preferências, não do XAML.
         -->
-        <Grid>
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="190"/>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="340"/>
-            </Grid.ColumnDefinitions>
-
-            <Border Grid.Column="0"
-                    Background="{DynamicResource Brush.SurfaceAlt}"
-                    BorderBrush="{DynamicResource Brush.Border}"
-                    BorderThickness="0,0,1,0">
-                <DockPanel>
-                    <TextBlock DockPanel.Dock="Top"
-                               Text="{Binding LabelPanelHistory}"
-                               Style="{StaticResource SectionTitle}"
-                               Margin="10,10,10,6"/>
-                    <panels:HistoryPanel/>
-                </DockPanel>
-            </Border>
-
-            <Border Grid.Column="1" Background="{DynamicResource Brush.SurfaceAlt}">
-                <Image Source="{Binding CurrentImage}"
-                       Stretch="Uniform"
-                       StretchDirection="DownOnly"
-                       Margin="24"
-                       RenderOptions.BitmapScalingMode="HighQuality"/>
-            </Border>
-
-            <Border Grid.Column="2"
-                    Background="{DynamicResource Brush.Surface}"
-                    BorderBrush="{DynamicResource Brush.Border}"
-                    BorderThickness="1,0,0,0">
-                <TabControl Background="Transparent" BorderThickness="0">
-                    <TabItem Header="{Binding LabelPanelProperties}">
-                        <panels:PropertiesPanel/>
-                    </TabItem>
-                    <TabItem Header="{Binding LabelPanelWorkspace}">
-                        <panels:WorkspacePanel/>
-                    </TabItem>
-                </TabControl>
-            </Border>
-        </Grid>
+        <docking:DockContainer x:Name="Docks"/>
     </DockPanel>
 </UserControl>

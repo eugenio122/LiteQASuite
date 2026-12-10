@@ -20,6 +20,11 @@ namespace LiteFlow.Scenario;
 /// memória para virar miniatura. O 1.x abria o bitmap inteiro (33 MB) e desenhava
 /// num de 110 pixels — quarenta vezes por cenário aberto.
 ///
+/// <b>Uma evidência pode ter mais de um arquivo aqui.</b> O corte não sobrescreve o
+/// PNG: grava uma versão nova e deixa a anterior onde está, e é isso que torna o
+/// corte desfazível sem o editor guardar bitmap na memória. As versões abandonadas
+/// vão embora na troca de cenário, junto com todo o resto.
+///
 /// Tudo que sai daqui está <c>Freeze</c>ado: pode atravessar threads e o WPF para
 /// de manter referência viva do decodificador.
 /// </summary>
@@ -41,6 +46,30 @@ public sealed class EvidenceCache : IDisposable
     public string Store(string stepId, byte[] png)
     {
         var path = Path.Combine(_folder, SafeName(stepId) + ".png");
+        File.WriteAllBytes(path, png);
+        return path;
+    }
+
+    /// <summary>
+    /// Grava uma versão <b>adicional</b> da imagem de um passo, com nome próprio, e
+    /// devolve o caminho. Dois usos:
+    ///
+    /// <list type="bullet">
+    /// <item>o corte, que precisa deixar a imagem anterior intacta para o desfazer
+    /// ter para onde voltar;</item>
+    /// <item>a exportação, que grava a evidência já com as anotações achatadas e
+    /// apaga o arquivo em seguida.</item>
+    /// </list>
+    ///
+    /// Nunca colide com <see cref="Store"/>, que é quem nomeia a versão corrente —
+    /// a que o <c>ScenarioStore</c> vai embutir no <c>.lflow</c>.
+    /// </summary>
+    /// <param name="tag">Palavra curta no nome do arquivo, só para ajudar a leitura da pasta.</param>
+    public string StoreVersion(string stepId, byte[] png, string tag = "v")
+    {
+        var name = $"{SafeName(stepId)}__{SafeName(tag)}_{Guid.NewGuid():N}.png";
+        var path = Path.Combine(_folder, name);
+
         File.WriteAllBytes(path, png);
         return path;
     }
@@ -86,6 +115,27 @@ public sealed class EvidenceCache : IDisposable
     }
 
     /// <summary>
+    /// Apaga um arquivo do cache. É o par do <see cref="StoreVersion"/> na
+    /// exportação: a evidência achatada serve a um relatório e some. Best-effort —
+    /// o que sobrar vai embora na troca de cenário ou no encerramento.
+    /// </summary>
+    public static void TryDelete(string? path)
+    {
+        if (string.IsNullOrEmpty(path)) return;
+
+        try
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+    }
+
+    /// <summary>
     /// Miniatura para o histórico, decodificada já no tamanho pequeno.
     /// <c>null</c> quando o arquivo sumiu ou não é uma imagem válida — a lista
     /// mostra o passo sem miniatura em vez de a tela inteira quebrar.
@@ -95,6 +145,44 @@ public sealed class EvidenceCache : IDisposable
 
     /// <summary>Imagem em tamanho real, para o canvas central.</summary>
     public static BitmapSource? LoadFull(string path) => Decode(path, 0);
+
+    /// <summary>
+    /// Largura e altura reais do PNG <b>sem decodificar a imagem</b>: o
+    /// decodificador para no cabeçalho porque nada além das dimensões é pedido.
+    ///
+    /// Existe para a miniatura com anotação: as coordenadas estão em pixels do
+    /// print, e reduzi-las para 160 pixels exige saber de quanto era o print. Abrir
+    /// o 4K inteiro só para ler dois números é o tipo de desperdício que o
+    /// <c>DecodePixelWidth</c> veio evitar.
+    /// </summary>
+    public static bool TryReadPixelSize(string path, out int width, out int height)
+    {
+        width = 0;
+        height = 0;
+
+        if (string.IsNullOrEmpty(path) || !File.Exists(path)) return false;
+
+        try
+        {
+            using var stream = File.OpenRead(path);
+
+            var decoder = BitmapDecoder.Create(
+                stream,
+                BitmapCreateOptions.DelayCreation | BitmapCreateOptions.IgnoreColorProfile,
+                BitmapCacheOption.None);
+
+            if (decoder.Frames.Count == 0) return false;
+
+            width = decoder.Frames[0].PixelWidth;
+            height = decoder.Frames[0].PixelHeight;
+
+            return width > 0 && height > 0;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
 
     private static BitmapSource? Decode(string path, int pixelWidth)
     {

@@ -9,6 +9,17 @@
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="pack://application:,,,/LiteFlow;component/Views/LiteFlowStyles.xaml"/>
             </ResourceDictionary.MergedDictionaries>
+
+            <!-- As duas formas do histórico. Nas docas laterais as miniaturas
+                 empilham; nas de cima e de baixo elas deitam. Quem troca é o
+                 code-behind, avisado pelo container pela interface IDockAware. -->
+            <ItemsPanelTemplate x:Key="StackedThumbnails">
+                <VirtualizingStackPanel Orientation="Vertical"/>
+            </ItemsPanelTemplate>
+
+            <ItemsPanelTemplate x:Key="LyingThumbnails">
+                <VirtualizingStackPanel Orientation="Horizontal"/>
+            </ItemsPanelTemplate>
         </ResourceDictionary>
     </UserControl.Resources>
 
@@ -22,22 +33,33 @@
         <!-- Colar imagem e Tela em branco vieram do LiteFlow 1.x pelo protótipo:
              colar um print feito por outra ferramenta, e usar uma folha branca como
              separador de um bloco de evidências. -->
-        <StackPanel DockPanel.Dock="Bottom" Margin="6,8,6,8">
+        <StackPanel x:Name="Actions" DockPanel.Dock="Bottom" Margin="6,8,6,8">
             <Button Content="{Binding LabelPasteImage}"
                     Command="{Binding PasteImageCommand}"
                     Padding="8,4"/>
-            <Button Content="{Binding LabelAddBlank}"
+            <Button x:Name="BlankButton"
+                    Content="{Binding LabelAddBlank}"
                     Command="{Binding AddBlankCommand}"
                     Padding="8,4"
                     Margin="0,6,0,0"/>
         </StackPanel>
 
         <Grid>
-            <ListBox ItemsSource="{Binding Steps}"
+            <!-- AllowDrop na lista, e não nos itens: os eventos de arrasto sobem até
+                 aqui, e assim soltar no vazio embaixo da última miniatura também é
+                 um destino válido (vai para o fim). -->
+            <ListBox x:Name="StepsList"
+                     ItemsSource="{Binding Steps}"
                      SelectedItem="{Binding SelectedStep}"
                      Background="Transparent"
                      BorderThickness="0"
                      HorizontalContentAlignment="Stretch"
+                     AllowDrop="True"
+                     PreviewMouseLeftButtonDown="OnPreviewMouseLeftButtonDown"
+                     PreviewMouseMove="OnPreviewMouseMove"
+                     DragOver="OnDragOver"
+                     DragLeave="OnDragLeave"
+                     Drop="OnDrop"
                      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                      VirtualizingStackPanel.IsVirtualizing="True"
                      VirtualizingStackPanel.VirtualizationMode="Recycling">

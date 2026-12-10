@@ -56,8 +56,12 @@ public static class WordDocumentEngine
                 // (acontece quando o autor do template digitou e voltou para editar)
                 // não é encontrada. É o mesmo comportamento do 1.x — quem monta o
                 // template já sabe digitar a tag de uma vez.
-                foreach (var textNode in body!.Descendants<Text>().Where(t => t.Text.Contains(tag.Key)))
-                    textNode.Text = textNode.Text.Replace(tag.Key, safeValue);
+                //
+                // ToList antes de percorrer: um valor com quebra de linha troca o nó
+                // por vários, e alterar a árvore no meio de um Descendants quebraria
+                // a enumeração.
+                foreach (var textNode in body!.Descendants<Text>().Where(t => t.Text.Contains(tag.Key)).ToList())
+                    ReplaceTag(textNode, tag.Key, safeValue);
             }
 
             wordDocument.MainDocumentPart.Document.Save();
@@ -70,6 +74,60 @@ public static class WordDocumentEngine
             mainPart.Document.Save();
         }
     }
+
+    /// <summary>
+    /// Troca a tag pelo valor dentro de um nó de texto.
+    ///
+    /// <b>Um "\n" dentro de um <c>w:t</c> não quebra linha nenhuma — ele some.</b>
+    /// O XML do Word quebra com um elemento <c>w:br</c>, então um valor multilinha
+    /// não pode ser um <c>Replace</c> de string: o nó vira uma sequência de textos
+    /// intercalados com quebras de verdade. É o mesmo que a nota da evidência já
+    /// fazia em <see cref="CreateNoteParagraph"/>; o que faltava era as quatro tags
+    /// do cabeçalho — <c>{CASO}</c> e <c>{OBS}</c> são os campos que de fato se
+    /// escreve em mais de uma linha.
+    ///
+    /// Valor de uma linha só segue pelo caminho barato, que é a maioria.
+    /// </summary>
+    private static void ReplaceTag(Text textNode, string tag, string value)
+    {
+        var lines = SplitLines(value);
+
+        if (lines.Length <= 1)
+        {
+            textNode.Text = textNode.Text.Replace(tag, value);
+            return;
+        }
+
+        // Os pedaços do nó em volta de cada ocorrência da tag.
+        var parts = textNode.Text.Split(tag);
+        var nodes = new List<OpenXmlElement>();
+
+        for (var i = 0; i < parts.Length; i++)
+        {
+            if (parts[i].Length > 0)
+                nodes.Add(new Text(parts[i]) { Space = SpaceProcessingModeValues.Preserve });
+
+            // Entre dois pedaços entra o valor; depois do último, não entra nada.
+            if (i == parts.Length - 1) break;
+
+            for (var line = 0; line < lines.Length; line++)
+            {
+                if (line > 0) nodes.Add(new Break());
+
+                if (lines[line].Length > 0)
+                    nodes.Add(new Text(lines[line]) { Space = SpaceProcessingModeValues.Preserve });
+            }
+        }
+
+        var anchor = (OpenXmlElement)textNode;
+        foreach (var node in nodes) anchor = anchor.InsertAfterSelf(node);
+
+        textNode.Remove();
+    }
+
+    /// <summary>As linhas de um texto, quebrando onde o usuário quebrou.</summary>
+    private static string[] SplitLines(string text) =>
+        (text ?? "").Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.None);
 
     /// <summary>
     /// Acrescenta as evidências ao fim do documento. No layout Padrão, uma por
@@ -221,7 +279,7 @@ public static class WordDocumentEngine
             new DocumentFormat.OpenXml.Wordprocessing.Color { Val = "404040" },
             new FontSize { Val = "20" }));
 
-        var lines = safeNote.Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.None);
+        var lines = SplitLines(safeNote);
         for (var i = 0; i < lines.Length; i++)
         {
             run.AppendChild(new Text(lines[i]) { Space = SpaceProcessingModeValues.Preserve });
@@ -345,7 +403,7 @@ public static class WordDocumentEngine
                 var textLines = 0;
                 if (!string.IsNullOrWhiteSpace(note))
                 {
-                    foreach (var line in note.Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.None))
+                    foreach (var line in SplitLines(note))
                         textLines += 1 + (line.Length / 85);
                 }
 
